@@ -1,0 +1,5 @@
+# Downloaded by CMake
+/deps/
+/build*/
+# Labels kept between starts
+/data/

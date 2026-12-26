@@ -1,0 +1,11 @@
+# Downloaded or built by deps/build.cmake
+/deps/downloads/
+/deps/src/
+/deps/windows-x64/
+/deps/android-*/
+/deps/ios-*/
+/deps/*.log
+/models/*.onnx
+
+/build*/
+__pycache__/

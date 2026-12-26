@@ -1,0 +1,46 @@
+# A second safety net: each part also has its own .gitignore.
+
+# Build output
+build/
+build-*/
+.gradle/
+.kotlin/
+.cxx/
+DerivedData/
+*.obj
+*.o
+*.a
+*.so
+*.lib
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.apk
+*.aab
+*.ipa
+
+# Downloaded or built by core/deps/build.cmake and the server's CMake
+/core/deps/*
+!/core/deps/build.cmake
+/core/models/*.onnx
+/server/deps/
+
+# Labels kept between starts
+/server/data/
+
+# Settings and keys of one computer
+.idea/
+.vs/
+.vscode/
+xcuserdata/
+local.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+.env
+
+# Python
+__pycache__/
+*.pyc

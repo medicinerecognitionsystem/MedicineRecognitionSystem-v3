@@ -1,0 +1,8 @@
+# Made by build-core.sh and the commands in README.md
+/build/
+/Frameworks/
+/build-*.log
+
+/DerivedData/
+xcuserdata/
+*.xcuserstate
