@@ -1,20 +1,16 @@
-# Medicine Recognition System
+# Medicine Recognition System v3
 
-Photograph a medicine packet; get back what the medicine is for and who should
-avoid it.
+Take a photo of a medicine packet to see what the medicine is for and who should avoid it.
 
-**This is v3, an experiment.** It asks one question: can the phone do all the work, without
-a server of ours? For that, v2's steps were rewritten as one C++ core. Two things use it:
+This is the fourth version. [v2](https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-v2) is rewritten in C++, so the
+phone can read the packet itself, without our server. The same C++ core runs in two places:
 
-- **SwetSandhya**, the phone app in `swetsandhya/`. It reads the packet on the phone and then
-  asks openFDA itself.
-- **RxIntel**, the web page. It looks the same as v2's and gets its answers from a small C++
-  server made with [Crow](https://crowcpp.org).
+- **SwetSandhya**, the phone app in `swetsandhya/`. It reads the packet on the phone and asks openFDA for the
+  label.
+- **RxIntel**, the web page. It looks the same as v2's and uses a small C++ server made with
+  [Crow](https://crowcpp.org).
 
-The names, the design and the matching rules are v2's. So are the reading models, but the phone app
-also uses a smaller one.
-
-On 143 photos of packets with English names, unseen while the matcher was written:
+Results on 143 photos of packets with English names. None was used while writing the name matching.
 
 | | v2 | v3, web page | v3, Android app |
 | --- | ---: | ---: | ---: |
@@ -23,8 +19,15 @@ On 143 photos of packets with English names, unseen while the matcher was writte
 | A wrong medicine named | 0 | 0 | 0 |
 | Nothing found | 6 | 6 | 6 |
 
-**The correct answers were read from the photos by Claude, an AI model, and no person has checked
-them yet.** Treat these figures as provisional.
+These figures are provisional: Claude, an AI model, read the correct answers from the photos, and no person has
+checked them yet. The [website](https://medicinerecognitionsystem.github.io) compares all the versions.
+
+**This is not medical advice.** The program can misread a packet or pick the wrong name, and a wrong
+answer looks just like a right one. The label information is for US products, which may differ from
+yours. Always read the packet, and ask a pharmacist or doctor if you are unsure.
+
+Strengths are not shown, because they were sometimes misread. When a result is read aloud, it says if a name
+was not read clearly.
 
 ## What changed from v2
 
@@ -37,27 +40,7 @@ them yet.** Treat these figures as provisional.
 | Name on the phone | A quick read, then the server confirms it | The 12 largest lines are read first, then the rest |
 | Uploaded photos | Kept on the server | Not kept |
 
-Because the app needs no server, v2's address sheet and "Not confirmed yet" are gone.
-"Could be X or Y" stays.
-
----
-
-## Read this before using it on a real medicine
-
-**This tells you what a medicine probably is. It does not tell you what to
-take.** The text can be misread, the closest name is not always the right one, and openFDA
-describes US products, which may differ from the packet in your hand.
-
-So: **always check the packet before acting on anything this returns.** It is a reading aid,
-not medical advice, and it does not replace a pharmacist.
-
-The strength is not shown, because it was sometimes misread. Read it from the packet. When the
-result is read aloud, it says if a name was not read clearly. Without that caution a name can
-still be wrong.
-
----
-
-## How it fits together
+## How it works
 
 ```
         web page (RxIntel)                 phone app (SwetSandhya)
@@ -77,23 +60,20 @@ still be wrong.
            RxNav (the US name), then openFDA (the label)
 ```
 
-The core never uses the network itself. It gives the names first, then says which address to
-fetch. So the app can show a name while the label is still on its way.
+The core does not use the network. It gives the names first and then says which address to ask, so the app can show
+a name before the label arrives.
 
 | Folder | What is in it |
 |---|---|
 | `core/` | The C++ library, its tests, and the comparisons with v2. [README](core/README.md) |
 | `server/` | The Crow server and the web page. [README](server/README.md) |
 | `swetsandhya/android/` | The Android app, in Kotlin. [README](swetsandhya/android/README.md) |
-| `swetsandhya/ios/` | The iPhone app. **It is written, but has never been compiled or run** |
-
----
+| `swetsandhya/ios/` | The iPhone app. Not compiled or run yet. [README](swetsandhya/ios/README.md) |
 
 ## Building and running
 
-Only Windows was tried for the core, the server and the Android build. The first build
-downloads the libraries and models, checks them against fixed checksums and puts them inside the
-project. Nothing is installed on the computer.
+We have built the core, the server and the Android app on Windows only. The first build downloads the libraries
+and models into the project folder and checks them. It installs nothing on the computer.
 
 ### 1. The core
 
@@ -111,7 +91,7 @@ cmake -S . -B build -A x64
 cmake --build build --config Release --parallel
 ```
 
-The first command took 13 minutes on the project's laptop, most of it OpenCV. To read one photo:
+The first command took 13 minutes on our laptop. To read one photo:
 
 ```powershell
 build\Release\medrec_tool.exe scan photo.jpg
@@ -148,8 +128,6 @@ libraries for Android, with the commands in [the core's README](core/README.md#b
 
 Android 9 or later. The app has no address to set.
 
----
-
 ## Testing
 
 | In | Command | Needs |
@@ -159,78 +137,57 @@ Android 9 or later. The app has no address to set.
 | `swetsandhya/android` | `.\gradlew testDebugUnitTest lintDebug` | No phone |
 | `swetsandhya/android` | `.\gradlew connectedDebugAndroidTest` | A phone or an emulator |
 
-None of the first three uses the network or the photos. Each README also explains how to repeat the
-comparison with v2, which needs v2's folder and its photos.
-
----
+The first three need no network and no photos. Each folder's README explains how to repeat the comparison with v2.
 
 ## Results
 
-**The web page gives v2's answers.** On all 143 photos the server's whole answer was the same as v2's.
+**Web page.** It gave the same answers as v2 on all 143 photos. It was not measurably faster on a laptop, but used
+less memory: 411 MB at most, against 526 MB.
 
-**The Android app trades one photo for time.** It shrinks a photo to 1000 pixels before reading it, and
-reads it in full size only if nothing was found. On one photo it then missed the second medicine.
-These shrunken photos were scored on the laptop.
+**Android app.** It shrinks each photo to 1000 pixels to save time, and reads it in full size only if it found
+nothing. This cost one photo, where it missed the second of two medicines. We scored the smaller photos on a laptop.
 
-**The phone apps mix two reading models.** v2's model, PP-OCRv6 small, finds all the lines and reads the 12
-largest. If they give a name, the lighter PP-OCRv6 tiny reads the rest. Otherwise small does. The web page
-uses only small. By the saved text of all 211 photos with English names, the mix gives the same names as small
-alone, and a sample of 72 scans on the laptop agreed. There was no full new run. The rule was found on these
-same photos, so new ones are needed as proof.
-
-The fastest mix was rejected. When tiny also found the lines, Betamethasone became Methadone, a different
-medicine, on two photos.
-
-**v3 is not measurably faster than v2 on the laptop.** Both servers were timed in turn, and the
-ranges overlap. v3 used less memory: 411 MB at most, against 526 MB.
-
-**On a phone, the name comes about 6 seconds after the tap.** Measured in the real app on an OPPO A5 Pro, a budget
-phone, with two saved photos of camera size:
+**Time on a phone.** The name appears about 6 seconds after the tap. We measured this in the app on an OPPO A5 Pro, a
+budget phone, with two saved photos:
 
 | | Tap to the name, median | Whole packet read |
 |---|---:|---:|
-| Camera and fast animation running while reading | 12.9 s | about 15 to 17 s |
-| Now | 6.0 s | about 8 to 9 s |
+| Camera left on, animation at 90 frames a second | 12.9 s | about 15 to 17 s |
+| Camera off, animation at 25 frames a second (now) | 6.0 s | about 8 to 9 s |
 
-One real packet, a worn strip with ibuprofen and paracetamol, was scanned four times: the name came after 5.6 seconds
-(median), and the whole packet was read after 5.6 to 7.3. About 1.2 seconds of that is taking the photo.
+The live camera and the animation were using much of the phone's processor, so the app now stops the camera while it
+reads. We also scanned one real packet four times. The name came after 5.6 seconds (median).
 
-**The camera and its light stop while a photo is read.** Our first tests timed only the reading, without the app's
-screen, and so missed the main cause of the wait: the live camera and an animation drawn 90 times a second slowed
-the reading down. The animation is now drawn 25 times a second.
+**Two reading models.** The app uses PP-OCRv6 small, v2's model, to find the lines and read the 12 largest. If they
+contain a medicine name, the lighter PP-OCRv6 tiny reads the rest. On eight large photos this cut the time to read all
+the text from 10.1 to 5.6 seconds (medians, without the camera or the app's screen). Two other photos were no faster.
 
-**Reading only, without the app's screen,** the mix of models read ten large saved photos sooner. For the eight whose
-largest lines gave a name, everything was read after 5.6 seconds instead of 10.1 (medians), and the name came after 3.9
-both ways. The other two gained nothing. A user waits longer than these times.
+We checked this on the saved text of 211 photos and on 72 sample scans, and the names stayed the same. It still needs a
+full test on new photos. Letting tiny find the lines too was faster, but it turned Betamethasone into Methadone, a
+different medicine, on two photos.
 
 Every photo's answer and all the times are in the
 [Performance](https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-Performance) repository.
 Pictures of the page and the app are in
 [Screenshots](https://github.com/medicinerecognitionsystem/MedicineRecognitionSystem-Screenshots).
 
----
-
 ## Limits
 
-- **The app has been tried on only one real packet.** Those four scans show how long it takes, not how often it is right.
-- **Only one phone was tried.** A photo without a medicine takes longest, because it is read twice.
-- **The iPhone app has never been compiled or run.**
-- **The photos are mostly Indian packets,** and only 32 of the 143 are larger than 1000 pixels. They say
-  little about large camera photos.
-- **Some medicines are named without a label,** because openFDA does not know the name that is asked. For
+- **The Android app has been tried on one real packet, on one phone.**
+- **The iPhone app has not been compiled or run yet.**
+- **A photo without a medicine takes longest,** because it is read twice.
+- **The photos are mostly Indian packets,** and only 32 of the 143 are larger than 1000 pixels. Large camera
+  photos may give different results.
+- **Some medicines are named without a label,** because openFDA does not know the name we ask for. For
   example, `dicyclomine` is looked up as `dicycloverine`. v2 does the same.
 - **The server is for a trusted network.** It has no sign-in, no https and no limit on how many photos are sent.
-- **The app is large:** the test build for two kinds of processor was about 105 MB, before the
-  tiny model added 4.5 MB.
-
----
+- **The app is large,** about 110 MB for the test build.
 
 ## License
 
-Free for personal, non-commercial use. You may use, study and modify this
-software for yourself, but you may not use it commercially, and you may not
-share or publish it, in its original form or modified. See [LICENSE](LICENSE)
-for the full terms.
+Free for personal, non-commercial use. You may use, study and modify the software for
+yourself. You may not use it commercially, or share or publish it, modified or not. The full
+terms are in [LICENSE](LICENSE).
 
 Work by others keeps its own licence: [core/THIRD_PARTY.md](core/THIRD_PARTY.md) and
 [server/THIRD_PARTY.md](server/THIRD_PARTY.md).

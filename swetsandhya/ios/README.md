@@ -1,12 +1,11 @@
 # SwetSandhya for iPhone, v3
 
-**This app has never been compiled or run.** It was written on a Windows computer without a Mac, so expect to fix things
-before it builds. No result, speed or memory figure in this project comes from an iPhone.
+**This app has not been compiled or run yet.** We wrote it on a Windows computer without a Mac, so expect to fix things before it
+builds. None of the project's results come from an iPhone.
 
-Point the camera at a medicine packet and the phone reads the name itself. What the medicine is for and its warnings then
-come from openFDA. There is no server of ours, and without internet the name is still shown. It has the name, look and
-screens of v2's iPhone app, and is meant to do what [v3's Android app](../android/README.md) does. That README explains the
-reasons and has the measurements, all from Android and Windows.
+Point the camera at a medicine packet, and the phone reads the name itself. It then asks openFDA what the medicine is for and who
+should avoid it. The app does not need our server, and without internet it should still show the name. It looks like v2's iPhone app
+and is meant to work like [v3's Android app](../android/README.md), whose README has the reasons and the measurements.
 
 Swift and SwiftUI, for iOS 17 or later. The reading is done by [the C++ core](../../core/README.md).
 
@@ -18,7 +17,7 @@ app's own folder (`labels.json`), which shows what was scanned. The file is left
 
 ## Building it on a Mac
 
-Do the steps in order. **Nobody has done them yet**, so one of them may well fail: then go to [If a step fails](#if-a-step-fails). Commands are typed in
+Do the steps in order. **Nobody has tried them yet.** If one fails, go to [If a step fails](#if-a-step-fails). Commands are typed in
 the app Terminal. Steps 1 to 5 need no iPhone and no Apple account. On a borrowed Mac, its owner has to type the Mac's password in
 step 1, and in step 6 if macOS asks.
 
@@ -146,11 +145,10 @@ and put the resulting `onnxruntime.xcframework` in place of the other.
 - **Largest lines first.** Their name is shown at once and looked up while the rest is read. A line above "Scan another" says how far the reading is.
 - **The camera is off while a photo is read,** and so is the light. The photo stands in its place, also a library photo, until the live picture is back. On Android the running
   camera slowed the reading much. Leaving the app turns the light off for good, as in v2.
-- **Movements use only SwiftUI's own effects** (moving, scaling, turning). Apple says that these run
-  [off the main thread](https://developer.apple.com/videos/play/wwdc2023/10156/), while a shape that changes is
-  [updated by the app for every frame](https://developer.apple.com/documentation/swiftui/animatable). What they cost here was not measured.
+- **Movements use only SwiftUI's own effects** (moving, scaling, turning), which Apple says run
+  [off the main thread](https://developer.apple.com/videos/play/wwdc2023/10156/). We have not measured what they cost here.
 - **Two models read the lines.** The small one finds all lines and reads the 12 largest. If they give a name, the faster tiny one reads the rest. If not, the small one
-  does. It is always so; there is no switch. The reason and the measurements, none from an iPhone, are under "A mix of models" in
+  does. The reason and the measurements are under "A mix of models" in
   [the core's README](../../core/README.md). If one of the four models is missing, no photo can be read.
 - **No strength and no match percentage** are shown. Read the strength from the packet. The voice says if a name was not read clearly.
 - **Stopping.** The shutter stops a scan, and closing the sheet stops what is still being read. The next scan waits until the core has stopped.

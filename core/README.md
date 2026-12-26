@@ -25,7 +25,7 @@ The names and confidence are the same on every photo. The text differs on three;
 
 Needs CMake 3.22 or later. On Windows also Visual Studio with C++; for Android the NDK (28.2 was used) and Ninja.
 The first command downloads what is needed, checks it against fixed checksums and builds it inside `deps`. Nothing is
-installed on the computer. On the project's laptop this took 13 minutes, most of it OpenCV, with the largest downloads already there.
+installed on the computer. On our laptop this took 13 minutes, with the largest downloads already there.
 
 ```powershell
 cmake -DPLATFORM=windows-x64 -P deps/build.cmake
@@ -71,9 +71,9 @@ Android's Gradle plugin removes the debug information itself; before that `libme
 Another CMake project can `add_subdirectory` this folder and link `medrec_core` (the static library) or `medrec` (a shared
 library with only the C interface).
 
-**Apple:** nothing here has been compiled for iOS, because there is no Mac. The code is plain C++17 and C. `deps/build.cmake` has a part
-for it (`ios-arm64`, `ios-simulator-arm64`, `ios-simulator-x86_64`) that has never been run. `build-core.sh` in the iPhone app's folder uses it;
-see [its README](../swetsandhya/ios/README.md).
+**Apple:** none of this has been compiled for iOS yet, because we have no Mac. `deps/build.cmake` has a part for it
+(`ios-arm64`, `ios-simulator-arm64`, `ios-simulator-x86_64`), used by `build-core.sh` in the iPhone app's folder. See
+[its README](../swetsandhya/ios/README.md).
 
 ## Testing
 
@@ -160,7 +160,7 @@ changed; on one photo the order of two did, and on one the confidence.
 
 ### A mix of models
 
-Used by the phone apps, since 2026-12-26; off by default, as in the server. `Files::rest_model`, or `medrec_core_create_mixed` in C, takes a second, faster recognition model for the lines
+The phone apps use this. It is off by default, and the server does not use it. `Files::rest_model`, or `medrec_core_create_mixed` in C, takes a second, faster recognition model for the lines
 after the first 12. It reads them **only if the first result was `found`**, which is when an app may show an early name. Otherwise the
 usual model reads them too. The smaller "tiny" model comes with `deps/build.cmake` for Android and iOS. On Windows it needs `-DTINY_MODEL=ON`.
 
@@ -171,9 +171,9 @@ usual model reads them too. The smaller "tiny" model comes with `deps/build.cmak
 | Tiny for the rest, always (rejected) | 199 | 4 | 0 | 8 |
 | Tiny for finding the lines too (rejected) | 195 | 5 | 2 | 9 |
 
-The figures of this option follow from the saved text of the first and third rows; 68 of the photos were read again and equal it exactly. The
-rule was found on these same photos, so new ones are needed as proof. Tiny must not find the lines: it cut
-"Betamethasone" in two, and "methasone" was then taken for Methadone. `tools/compare/mixed.py` reads and scores the option.
+We worked out the second row from the saved text of the first and third rows. Reading 68 of the photos again gave exactly the
+same. The rule was found on these photos, so it still needs a test on new ones. Tiny must not find the lines: it cut
+"Betamethasone" in two, and "methasone" was then taken for Methadone. `tools/compare/mixed.py` reads and scores this option.
 
 ### `scan_json`
 
@@ -226,7 +226,7 @@ Licences and what was reused: [THIRD_PARTY.md](THIRD_PARTY.md).
 6. **No strength.** v2 also gave the strength printed next to the name. It was removed because it was sometimes misread. Amounts
    such as "500 mg" are still recognised, so that they are left out when a line is compared with the names.
 
-Kept as in v2, although it could be better:
+Known problems, the same as in v2:
 
 - A photo longer than 2,000 pixels that is scaled down to 16 pixels or fewer the other way is an error: C++ throws and C gives `NULL`,
   where v2's server answered 500.

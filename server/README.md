@@ -1,8 +1,7 @@
 # The web server of v3
 
-RxIntel, v2's web page, served by a C++ program. It uses [Crow](https://crowcpp.org) for the web part and
-[v3's core](../core/README.md) to read photos and find medicines. Only the web page uses it: v3's phone apps do
-everything on the phone.
+This C++ server runs RxIntel, the web page. It uses [Crow](https://crowcpp.org) for the web part and
+[v3's core](../core/README.md) to read photos and find medicines. The phone apps do not need it.
 
 ## Building
 
@@ -18,7 +17,7 @@ cmake --build build --config Release --parallel
 ```
 
 The first command also downloads Crow, Asio, libcurl and zlib to `deps` (10 MB) and checks them against fixed
-checksums. Only Windows was tried.
+checksums. We have built it on Windows only.
 
 ## Running
 
@@ -39,7 +38,7 @@ Then open http://localhost:8003. Ctrl+C stops it.
 | `--data` | `data` | Where the labels are kept |
 | `--label-service` | | For tests: a stand-in for RxNav and openFDA |
 
-It is made for a trusted network, as v2's server is: it has no sign-in and no https, and Crow takes in a whole upload before
+Use it only on a network you trust. It has no sign-in and no https, and Crow receives a whole upload before
 its size can be checked.
 
 If the internet goes through a proxy, set `HTTPS_PROXY`. Unlike Python, libcurl does not read it from Windows' settings.
@@ -74,8 +73,8 @@ Then `python tools/compare/compare.py --v2 <v2>` with:
 
 ## Speed
 
-Against v2's server on the project's laptop (Intel Core i5-10210U), 2026-12-25: two sessions of five rounds, taking turns. The median
-of each session, and the lowest and highest of both.
+Compared with v2's server on our laptop (Intel Core i5-10210U) on 2026-12-25, in two sessions of five rounds, taking turns.
+Each cell has the median of each session and, in brackets, the lowest and highest of both.
 
 | | v2 | v3 |
 |---|---:|---:|
@@ -88,7 +87,7 @@ of each session, and the lowest and highest of both.
 | Memory, at most | 526, 526 MB | 411, 410 MB |
 | Memory, at the end | 172, 172 MB | 86, 86 MB |
 
-Reading a photo takes as long as in v2: the ranges overlap. Memory is about a fifth lower. v2 loads its models at the first photo, this
+v3 is not measurably faster at reading a photo, because the ranges overlap. Memory is about a fifth lower. v2 loads its models at the first photo, this
 server at the start.
 
 ## What it answers
