@@ -71,11 +71,12 @@ extension Photo {
     /// Too dark or too blurry to read, or nil. Takes milliseconds.
     var flaw: PhotoFlaw? {
         guard let pixels = Pixels(decoding: data, maxEdge: Luma.edge) else { return nil }
-        let values = stride(from: 0, to: pixels.values.count, by: 4).map { at in
+        let values = stride(from: 0, to: pixels.values.count, by: 4).map { (at: Int) -> UInt8 in
             let red = Int(pixels.values[at])
             let green = Int(pixels.values[at + 1])
             let blue = Int(pixels.values[at + 2])
-            return UInt8((299 * red + 587 * green + 114 * blue) / 1000)
+            let brightness: Int = (299 * red + 587 * green + 114 * blue) / 1000
+            return UInt8(brightness)
         }
         return Luma(values: values, width: pixels.width, height: pixels.height).flaw
     }
