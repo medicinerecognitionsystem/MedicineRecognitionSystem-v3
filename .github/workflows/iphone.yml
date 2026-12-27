@@ -1,0 +1,67 @@
+name: iPhone app
+
+on:
+  push:
+    paths: ["core/**", "swetsandhya/ios/**", ".github/workflows/iphone.yml"]
+  pull_request:
+    paths: ["core/**", "swetsandhya/ios/**", ".github/workflows/iphone.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: swetsandhya/ios
+
+jobs:
+  # Finds mistakes in the app's own code within a minute or two, without the C++ libraries.
+  code:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Swift
+        run: >
+          find SwetSandhya -name '*.swift' -print0 | xargs -0 xcrun --sdk iphonesimulator swiftc -typecheck
+          -swift-version 5 -target arm64-apple-ios17.0-simulator
+          -import-objc-header SwetSandhya/Core/SwetSandhya-Bridging-Header.h
+      - name: Objective-C++
+        if: always()
+        run: >
+          xcrun --sdk iphonesimulator clang++ -fsyntax-only -fobjc-arc -fmodules -fcxx-modules -std=gnu++17 -Wall
+          -target arm64-apple-ios17.0-simulator -I ../../core/include SwetSandhya/Core/MedrecBridge.mm
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      # OpenCV and the others take long to build and change only with this script.
+      - uses: actions/cache/restore@v6
+        id: libraries
+        with:
+          path: &libraries |
+            core/deps/ios-arm64
+            core/deps/ios-simulator-arm64
+            core/models/*.onnx
+          key: ios-${{ hashFiles('core/deps/build.cmake') }}
+      - name: C++ libraries and core
+        run: bash build-core.sh
+      # Now, so that they are kept also if a test fails.
+      - uses: actions/cache/save@v6
+        if: steps.libraries.outputs.cache-hit != 'true'
+        with:
+          path: *libraries
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: App and tests
+        run: >
+          xcodebuild test
+          -project SwetSandhya.xcodeproj
+          -scheme SwetSandhya
+          -destination 'platform=iOS Simulator,name=iPhone 16'
+          CODE_SIGNING_ALLOWED=NO
