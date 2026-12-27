@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilledIconButton
@@ -20,7 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -45,16 +42,18 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 import np.edu.mrs.swetsandhya.R
-import np.edu.mrs.swetsandhya.data.LabelProblem
 import np.edu.mrs.swetsandhya.data.Medicine
 import np.edu.mrs.swetsandhya.data.ScanResult
 import np.edu.mrs.swetsandhya.data.spokenSentences
 
 /**
- * What was found, in a standard sheet that can be swiped away: the names at once,
- * and what their labels say as soon as it is there. Also why there is no name.
+ * What was found, in a standard sheet that can be swiped away: the names and what
+ * their labels say, as of [date]. Also why there is no name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,8 +61,8 @@ fun ResultSheet(
     done: ScanState.Done?,
     unresolved: ScanState.Unresolved?,
     photo: ImageBitmap?,
+    date: LocalDate?,
     speaker: Speaker,
-    onTryAgain: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // As tall as its content, so the button is never below the edge.
@@ -86,19 +85,12 @@ fun ResultSheet(
                         if (index > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
-                        MedicineDetails(medicine, done.problem, isFirst = index == 0, photo) {
+                        MedicineDetails(medicine, isFirst = index == 0, photo) {
                             SpeechButton(speaker, done.result)
                         }
                     }
-                    if (done.canTryAgain) {
-                        OutlinedButton(onTryAgain, Modifier.fillMaxWidth().height(48.dp)) {
-                            Text(
-                                "Try again",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                        }
-                    }
+                    val isDescribed = done.result.medicines.any { it.hasPurpose || it.hasWarning }
+                    if (date != null && isDescribed) Source(date)
                 } else if (unresolved != null) {
                     Unresolved(unresolved.message, photo)
                 }
@@ -152,7 +144,6 @@ private fun Thumbnail(photo: ImageBitmap) = Image(
 @Composable
 private fun MedicineDetails(
     medicine: Medicine,
-    problem: LabelProblem?,
     isFirst: Boolean,
     photo: ImageBitmap?,
     speechButton: @Composable () -> Unit,
@@ -209,25 +200,23 @@ private fun MedicineDetails(
             }
         }
 
-        if (medicine.isLabelPending) {
-            LabelOnItsWay()
-        } else if (medicine.isLabelUnreachable) {
-            Status((problem ?: LabelProblem.SERVICE).text)
+        if (medicine.isUnavailable) {
+            Status("Can't open the description. Restart the app")
         } else if (!medicine.hasPurpose && !medicine.hasWarning) {
-            Status("No label details")
+            Status("No description")
         }
     }
 }
 
-/** Stands where the purpose and the warnings will be. */
+private val DAY = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
+
+/** Where the descriptions come from, and how old they are: they change only with the app. */
 @Composable
-private fun LabelOnItsWay() = Row(
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
-    Text("Fetching information from openFDA", style = MaterialTheme.typography.bodyLarge)
-}
+private fun Source(date: LocalDate) = Text(
+    "From US drug labels, ${date.format(DAY)}",
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
 
 private fun ScanState.Done.restText(): String? = when (rest) {
     ScanState.Rest.READING -> "Still reading the packet"

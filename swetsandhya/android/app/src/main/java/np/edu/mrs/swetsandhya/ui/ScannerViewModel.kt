@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,8 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import np.edu.mrs.swetsandhya.data.LabelProblem
-import np.edu.mrs.swetsandhya.data.Labels
 import np.edu.mrs.swetsandhya.data.Medicine
 import np.edu.mrs.swetsandhya.data.Photo
 import np.edu.mrs.swetsandhya.data.PhotoFlaw
@@ -49,24 +46,16 @@ sealed interface ScanState {
 
     /**
      * The first names come from the largest lines and stay; others can still be
-     * added while the [rest] is read. What the medicines are for and their warnings
-     * follow when openFDA has answered.
+     * added while the [rest] is read.
      */
     data class Done(
-        val reading: Reading,
+        val result: ScanResult,
         val photo: Photo,
-        val result: ScanResult = reading.result,
-        val isLookingUp: Boolean = true,
-        /** Why a label is missing. */
-        val problem: LabelProblem? = null,
         /** Null if all lines were read at once. */
         val rest: Rest? = null,
         /** Names that came with the rest. */
         val added: List<String> = emptyList(),
-    ) : ScanState {
-        val canTryAgain: Boolean
-            get() = !isLookingUp && rest != Rest.READING && result.medicines.any(Medicine::isLabelUnreachable)
-    }
+    ) : ScanState
 
     /** Whether the phone is reading a photo, which takes all it has. */
     val isReading: Boolean
@@ -87,8 +76,6 @@ sealed interface ScanState {
 class ScannerViewModel(
     /** Reads the names in a photo, on the phone. Early ones can come before the last. */
     private val readNames: (Picture) -> Flow<Reading>,
-    /** Looks up what was read, on the internet. */
-    private val labelsOf: (Reading) -> Flow<Labels>,
     private val flawOf: (Photo) -> PhotoFlaw? = { null },
     /** A smaller copy that is faster to read, or null if the photo is small already. */
     private val shrink: (Photo) -> Picture? = { null },
@@ -185,7 +172,6 @@ class ScannerViewModel(
         read: suspend () -> ByteArray,
     ) {
         if (_state.value is ScanState.Scanning) return
-        // It may still be looking up the last result.
         job?.cancel()
         _state.value = ScanState.Scanning
         _taken.value = null
@@ -234,13 +220,12 @@ class ScannerViewModel(
     }
 
     /**
-     * Reads [photo] and shows what it says beside [shown]. The first names are looked
-     * up while the rest is still being read. False, with nothing shown, if no
-     * medicine is found and this [isLast] is not the last try.
+     * Reads [photo] and shows what it says beside [shown], the first names while the
+     * rest is still being read. False, with nothing shown, if no medicine is found
+     * and this [isLast] is not the last try.
      */
-    private suspend fun show(photo: Picture, shown: Photo, isLast: Boolean): Boolean = coroutineScope {
+    private suspend fun show(photo: Picture, shown: Photo, isLast: Boolean): Boolean {
         var early: Reading? = null
-        var lookup: Job? = null
         var full: Reading? = null
         try {
             orReadingException {
@@ -249,8 +234,7 @@ class ScannerViewModel(
                         full = reading
                     } else if (reading.outcome == Reading.Outcome.FOUND) {
                         early = reading
-                        _state.value = ScanState.Done(reading, shown, rest = ScanState.Rest.READING)
-                        lookup = launch { lookUp(reading) }
+                        _state.value = ScanState.Done(reading.result, shown, ScanState.Rest.READING)
                     }
                 }
             }
@@ -259,37 +243,25 @@ class ScannerViewModel(
             // The names that were read are right. Say that there may be more.
             Log.w(TAG, "The rest was not read", error)
             update { it.copy(rest = ScanState.Rest.FAILED) }
-            return@coroutineScope true
+            return true
         }
 
         val reading = full ?: throw ReadingException(IllegalStateException("no reading"))
         if (reading.outcome != Reading.Outcome.FOUND) {
-            lookup?.cancel()
-            if (reading.outcome == Reading.Outcome.NOTHING && !isLast) return@coroutineScope false
+            if (reading.outcome == Reading.Outcome.NOTHING && !isLast) return false
             _state.value = unresolved(reading, shown)
         } else if (early == null) {
-            _state.value = ScanState.Done(reading, shown)
-            lookUp(reading)
+            _state.value = ScanState.Done(reading.result, shown)
         } else {
-            val hasSameNames = reading.names == early?.names
             update {
-                val labels = it.result.medicines.filter { one -> hasSameNames || one.isLabelAnswered }
                 it.copy(
-                    reading = reading,
-                    result = reading.result.inOrderOf(it.result.names).withLabels(labels),
-                    isLookingUp = it.isLookingUp || !hasSameNames,
-                    problem = if (hasSameNames) it.problem else null,
+                    result = reading.result.inOrderOf(it.result.names),
                     rest = ScanState.Rest.READ,
                     added = reading.result.names - it.result.names.toSet(),
                 )
             }
-            if (!hasSameNames) {
-                // Its answers are kept by the core, so nothing is fetched twice.
-                lookup?.join()
-                lookUp(reading)
-            }
         }
-        true
+        return true
     }
 
     private fun unresolved(reading: Reading, photo: Photo): ScanState = when (reading.outcome) {
@@ -316,49 +288,6 @@ class ScannerViewModel(
         throw ReadingException(error)
     }
 
-    /**
-     * Fills in the labels of [reading] as they arrive. The names stay whatever
-     * happens. If more names were read since, the rest is left to their own lookup.
-     */
-    private suspend fun lookUp(reading: Reading) {
-        fun show(medicines: List<Medicine>, isComplete: Boolean, problem: LabelProblem?) = update {
-            val isForAll = it.reading.names == reading.names
-            val labels = medicines.filter { one -> one.isLabelAnswered || (isForAll && !one.isLabelPending) }
-            it.copy(
-                result = it.result.withLabels(labels),
-                isLookingUp = !(isComplete && isForAll),
-                problem = if (isForAll) problem else null,
-            )
-        }
-        try {
-            labelsOf(reading).collect { show(it.result.medicines, it.isComplete, it.problem) }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.w(TAG, "No labels", error)
-            update {
-                if (it.reading.names != reading.names) return@update it
-                it.copy(
-                    result = it.result.withoutPendingLabels(),
-                    isLookingUp = false,
-                    problem = LabelProblem.SERVICE,
-                )
-            }
-        }
-    }
-
-    /** Looks up the labels that could not be reached once more. The photo is not read again. */
-    fun tryLabelsAgain() {
-        val done = (_state.value as? ScanState.Done)?.takeIf { it.canTryAgain } ?: return
-        val waiting = done.copy(
-            result = done.result.withLabelsPendingAgain(),
-            isLookingUp = true,
-            problem = null,
-        )
-        _state.value = waiting
-        job = viewModelScope.launch { lookUp(waiting.reading) }
-    }
-
     private var lastSaid: Photo? = null
     private var said = emptyList<Medicine>()
 
@@ -366,9 +295,8 @@ class ScannerViewModel(
     fun isNew(shown: ScanState.Done): Boolean = shown.photo !== lastSaid
 
     /**
-     * What to read aloud now: the first names, any that are added, and each label
-     * when it is there. Every sentence is given once, also after a rotation or
-     * another try.
+     * What to read aloud now: the first names and their labels, and then any that
+     * are added. Every sentence is given once, also after a rotation.
      */
     fun sentencesToSay(shown: ScanState.Done): List<String> {
         if (isNew(shown)) said = emptyList()

@@ -8,22 +8,30 @@ final class ReadingTests: XCTestCase {
         try Reading(json: Data("""
         {"status": "\(status)", "message": "\(message)", "medicines": \(medicines),
          "uncertain": [], "lines": \(lines)}
-        """.utf8))
+        """.utf8)) { name in
+            switch name {
+            case "Paracetamol": return .described(Description(purpose: "Pain", warning: "Liver"))
+            case "Caffeine": return .nothing
+            default: return .unavailable
+            }
+        }
     }
 
-    func testNamesAreThereAtOnceWithTheirLabelsStillToCome() throws {
+    func testNamesComeWithWhatIsKnownAboutThem() throws {
         let found = try reading("found", medicines: """
         [{"name": "Paracetamol", "confidence": 94, "matchedBy": "ingredient",
           "printedAs": "paracetamo"},
-         {"name": "Caffeine", "confidence": 100, "matchedBy": "brand", "printedAs": "x"}]
+         {"name": "Caffeine", "confidence": 100, "matchedBy": "brand", "printedAs": "x"},
+         {"name": "Aspirin", "matchedBy": "brand", "printedAs": "y"}]
         """)
 
         XCTAssertEqual(found.outcome, .found)
         let medicines = found.result.medicines
-        XCTAssertEqual(medicines.map(\.genericName), ["Paracetamol", "Caffeine"])
-        XCTAssertEqual(medicines.map(\.isUnclear), [true, false])
-        XCTAssertTrue(medicines.allSatisfy(\.isLabelPending))
-        XCTAssertFalse(medicines[0].isLabelUnreachable)
+        XCTAssertEqual(medicines.map(\.genericName), ["Paracetamol", "Caffeine", "Aspirin"])
+        XCTAssertEqual(medicines.map(\.isUnclear), [true, false, false])
+        XCTAssertEqual(medicines.map(\.purpose), ["Pain", "", ""])
+        XCTAssertEqual(medicines.map(\.warning), ["Liver", "", ""])
+        XCTAssertEqual(medicines.map(\.isUnavailable), [false, false, true])
     }
 
     func testOtherOutcomes() throws {
@@ -32,7 +40,7 @@ final class ReadingTests: XCTestCase {
         XCTAssertEqual(unsure.message, "Could be X or Y. Check the packet")
         XCTAssertEqual(try reading("nothing").outcome, .nothing)
         XCTAssertEqual(try reading("bad_image").outcome, .badImage)
-        XCTAssertThrowsError(try Reading(json: Data("{}".utf8)))
+        XCTAssertThrowsError(try Reading(json: Data("{}".utf8)) { _ in .nothing })
     }
 
     func testOnlyLettersCountAsText() throws {
@@ -41,13 +49,5 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(
             try reading("nothing", lines: #"[{"text": "12-3"}, {"text": "Batch"}]"#).hasText
         )
-    }
-
-    func testATimeoutAFailedConnectionAndAFailingServiceAreToldApart() {
-        XCTAssertEqual(Answer.timeout.problem, .timeout)
-        XCTAssertEqual(Answer.failed.problem, .noConnection)
-        XCTAssertEqual(Answer.response(status: 503, body: Data()).problem, .service)
-        XCTAssertNil(Answer.response(status: 200, body: Data()).problem)
-        XCTAssertNil(Answer.response(status: 404, body: Data()).problem)
     }
 }

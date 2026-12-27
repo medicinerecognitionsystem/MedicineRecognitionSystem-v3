@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What was found, in a standard sheet that can be swiped away: the names at once,
-/// and what their labels say as soon as it is there. Also why there is no name.
+/// What was found, in a standard sheet that can be swiped away: the names and what
+/// their labels say, as of `date`. Also why there is no name.
 struct ResultSheet: View {
     struct Content: Identifiable {
         let done: ScannerModel.Done?
@@ -15,8 +15,9 @@ struct ResultSheet: View {
     let content: Content
     /// Nil until it is decoded.
     let photo: UIImage?
+    /// The day of the labels, such as "2026-12-25".
+    let date: String?
     let speaker: Speaker
-    let onTryAgain: () -> Void
     let onScanAgain: () -> Void
 
     var body: some View {
@@ -28,22 +29,14 @@ struct ResultSheet: View {
                         if index > 0 { Divider() }
                         MedicineDetails(
                             medicine: medicine,
-                            problem: done.problem,
                             isFirst: index == 0,
                             photo: photo
                         ) {
                             SpeechButton(speaker: speaker, sentences: done.result.spokenSentences)
                         }
                     }
-                    if done.canTryAgain {
-                        Button(action: onTryAgain) {
-                            Text("Try again").frame(maxWidth: .infinity)
-                        }
-                        .font(.action)
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
-                        .tint(Palette.dusk)
+                    if let date, medicines.contains(where: { $0.hasPurpose || $0.hasWarning }) {
+                        Source(date: date)
                     }
                 } else if let message = content.unresolved {
                     Unresolved(message: message, photo: photo)
@@ -72,7 +65,7 @@ struct ResultSheet: View {
     }
 }
 
-/// A quiet line about the reading or a label, also spoken by VoiceOver when it changes.
+/// A quiet line about the reading or a description, also spoken by VoiceOver when it changes.
 private struct Status: View {
     let text: String
 
@@ -86,13 +79,22 @@ private struct Status: View {
     }
 }
 
-/// Stands where the purpose and the warnings will be.
-private struct LabelOnItsWay: View {
+/// Where the descriptions come from, and how old they are: they change only with the app.
+private struct Source: View {
+    let date: String
+
+    private var day: String {
+        guard let day = try? Date(date, strategy: .iso8601.year().month().day()) else { return date }
+        // The date is read as midnight in London, wherever the phone is.
+        var style = Date.FormatStyle(locale: Locale(identifier: "en_GB"), timeZone: .gmt)
+        style = style.day().month(.wide).year()
+        return day.formatted(style)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            Text("Fetching information from openFDA")
-        }
+        Text("From US drug labels, \(day)")
+            .font(.footnote)
+            .foregroundStyle(Palette.inkMuted)
     }
 }
 
@@ -133,8 +135,6 @@ private struct Thumbnail: View {
 /// which covers them all.
 private struct MedicineDetails: View {
     let medicine: Medicine
-    /// Why a label is missing.
-    let problem: LabelProblem?
     let isFirst: Bool
     let photo: UIImage?
     @ViewBuilder let speechButton: () -> SpeechButton
@@ -179,12 +179,10 @@ private struct MedicineDetails: View {
                 )
             }
 
-            if medicine.isLabelPending {
-                LabelOnItsWay()
-            } else if medicine.isLabelUnreachable {
-                Status(text: (problem ?? .service).text)
+            if medicine.isUnavailable {
+                Status(text: "Can't open the description. Restart the app")
             } else if !medicine.hasPurpose && !medicine.hasWarning {
-                Status(text: "No label details")
+                Status(text: "No description")
             }
         }
     }

@@ -2,11 +2,9 @@ package np.edu.mrs.swetsandhya.ui
 
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -20,8 +18,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import np.edu.mrs.swetsandhya.data.ImageFormat
-import np.edu.mrs.swetsandhya.data.LabelProblem
-import np.edu.mrs.swetsandhya.data.Labels
 import np.edu.mrs.swetsandhya.data.Medicine
 import np.edu.mrs.swetsandhya.data.Photo
 import np.edu.mrs.swetsandhya.data.PhotoFlaw
@@ -42,13 +38,9 @@ class ScannerViewModelTest {
     private val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
     private val part = Photo(jpeg.copyOf(), ImageFormat.JPEG)
 
-    private val named = ScanResult(listOf(Medicine("Ibuprofen", "", "", isLabelPending = true)))
-    private val unreachable = named.withoutPendingLabels()
     private val labelled = ScanResult(listOf(Medicine("Ibuprofen", "Pain reliever", "Ulcers")))
-    private val found = Reading(Outcome.FOUND, named)
+    private val found = Reading(Outcome.FOUND, labelled)
     private val nothing = Reading(Outcome.NOTHING)
-    private val complete = Labels(labelled, isComplete = true)
-    private val offline = Labels(unreachable, isComplete = true, LabelProblem.NO_CONNECTION)
 
     @Before
     fun setMain() = Dispatchers.setMain(dispatcher)
@@ -57,94 +49,35 @@ class ScannerViewModelTest {
     fun resetMain() = Dispatchers.resetMain()
 
     private fun viewModel(
-        labels: (Reading) -> Flow<Labels> = { flowOf(complete) },
         flaw: PhotoFlaw? = null,
         shrink: (Photo) -> Photo? = { null },
         read: (Photo) -> Reading,
-    ) = ScannerViewModel({ flow { emit(read(it as Photo)) } }, labels, { flaw }, shrink, dispatcher)
+    ) = ScannerViewModel({ flow { emit(read(it as Photo)) } }, { flaw }, shrink, dispatcher)
 
     private val ScannerViewModel.done get() = state.value as ScanState.Done
 
     @Test
-    fun `the name is shown before its label, which then fills in`() = runTest(dispatcher) {
-        val answer = CompletableDeferred<Labels>()
-        val viewModel = viewModel({ flow { emit(answer.await()) } }) { found }
+    fun `the result stays until it is closed`() = runTest(dispatcher) {
+        val viewModel = viewModel { found }
 
         viewModel.scan { jpeg }
         assertEquals(ScanState.Scanning, viewModel.state.value)
         advanceUntilIdle()
-        assertEquals(named, viewModel.done.result)
-        assertTrue(viewModel.done.isLookingUp)
-        assertSame(jpeg, viewModel.done.photo.bytes)
-
-        answer.complete(complete)
-        advanceUntilIdle()
         assertEquals(labelled, viewModel.done.result)
-        assertFalse(viewModel.done.isLookingUp)
-        assertFalse(viewModel.done.canTryAgain)
+        assertSame(jpeg, viewModel.done.photo.bytes)
 
         viewModel.scanAgain()
         assertEquals(ScanState.Idle, viewModel.state.value)
     }
 
-    @Test
-    fun `without internet the name stays, and another try does not read the photo again`() =
-        runTest(dispatcher) {
-            var reads = 0
-            val answers = mutableListOf(offline, complete)
-            val viewModel = viewModel({ flowOf(answers.removeAt(0)) }) { reads++; found }
-
-            viewModel.scan { jpeg }
-            advanceUntilIdle()
-            assertEquals(unreachable, viewModel.done.result)
-            assertEquals(LabelProblem.NO_CONNECTION, viewModel.done.problem)
-            assertTrue(viewModel.done.canTryAgain)
-
-            viewModel.tryLabelsAgain()
-            assertEquals(named, viewModel.done.result)
-            assertTrue(viewModel.done.isLookingUp)
-            advanceUntilIdle()
-            assertEquals(labelled, viewModel.done.result)
-            assertEquals(null, viewModel.done.problem)
-            assertEquals(1, reads)
-        }
-
-    @Test
-    fun `another try is only possible when a label is missing`() = runTest(dispatcher) {
-        var lookups = 0
-        val viewModel = viewModel({ lookups++; flowOf(complete) }) { found }
-
-        viewModel.tryLabelsAgain()
-        viewModel.scan { jpeg }
-        advanceUntilIdle()
-        viewModel.tryLabelsAgain()
-        advanceUntilIdle()
-
-        assertEquals(1, lookups)
-    }
-
-    @Test
-    fun `a lookup that breaks leaves the name with a way to try again`() = runTest(dispatcher) {
-        val viewModel = viewModel({ flow { error("broken") } }) { found }
-
-        viewModel.scan { jpeg }
-        advanceUntilIdle()
-
-        assertEquals(unreachable, viewModel.done.result)
-        assertTrue(viewModel.done.canTryAgain)
-    }
-
-    private fun medicine(name: String, label: String? = null) =
-        Medicine(name, label.orEmpty(), "", isLabelPending = label == null)
+    private fun medicine(name: String) = Medicine(name, "Use of $name", "")
 
     private fun reading(vararg names: String, isEarly: Boolean = false) =
-        Reading(Outcome.FOUND, ScanResult(names.map { medicine(it) }), isEarly = isEarly)
+        Reading(Outcome.FOUND, ScanResult(names.map(::medicine)), isEarly = isEarly)
 
-    /** A scan whose steps and answers come when the test says so. */
+    /** A scan whose steps come when the test says so. */
     private inner class Slowly {
         val readings = Channel<Reading>(Channel.UNLIMITED)
-        val answers = Channel<Labels>(Channel.UNLIMITED)
-        val lookups = mutableListOf<List<String>>()
         var isReadingStopped = false
         val viewModel = ScannerViewModel(
             {
@@ -160,100 +93,35 @@ class ScannerViewModelTest {
                     }
                 }
             },
-            { reading ->
-                lookups += reading.result.names
-                flow {
-                    do {
-                        val next = answers.receive()
-                        emit(next)
-                    } while (!next.isComplete)
-                }
-            },
             io = dispatcher,
         ).also { it.scan { jpeg } }
-
-        fun answered(vararg medicines: Medicine, isComplete: Boolean = true) =
-            answers.trySend(Labels(ScanResult(medicines.toList()), isComplete))
     }
 
     @Test
-    fun `the first name and its label do not wait for the rest`() = runTest(dispatcher) {
+    fun `the first name does not wait for the rest`() = runTest(dispatcher) {
         val scan = Slowly()
         scan.readings.send(reading("Aspirin", isEarly = true))
         advanceUntilIdle()
-        assertEquals(listOf("Aspirin"), scan.viewModel.done.result.names)
-        assertEquals(ScanState.Rest.READING, scan.viewModel.done.rest)
-
-        scan.answered(medicine("Aspirin", "Pain"))
-        advanceUntilIdle()
-        assertEquals("Pain", scan.viewModel.done.result.medicines.single().purpose)
+        assertEquals(listOf(medicine("Aspirin")), scan.viewModel.done.result.medicines)
         assertEquals(ScanState.Rest.READING, scan.viewModel.done.rest)
 
         scan.readings.send(reading("Aspirin"))
         advanceUntilIdle()
-        assertEquals("Pain", scan.viewModel.done.result.medicines.single().purpose)
+        assertEquals(listOf(medicine("Aspirin")), scan.viewModel.done.result.medicines)
         assertEquals(ScanState.Rest.READ, scan.viewModel.done.rest)
-        assertFalse(scan.viewModel.done.isLookingUp)
-        assertEquals(1, scan.lookups.size)
         assertEquals(emptyList<String>(), scan.viewModel.done.added)
     }
 
     @Test
-    fun `a lookup that is running goes on when the rest adds nothing`() = runTest(dispatcher) {
-        val scan = Slowly()
-        scan.readings.send(reading("Aspirin", "Caffeine", isEarly = true))
-        scan.readings.send(reading("Caffeine", "Aspirin"))
-        advanceUntilIdle()
-        assertTrue(scan.viewModel.done.isLookingUp)
-
-        scan.answered(medicine("Aspirin", "Pain"), medicine("Caffeine", "Sleep"))
-        advanceUntilIdle()
-        // In the order that is on screen already.
-        assertEquals(listOf("Pain", "Sleep"), scan.viewModel.done.result.medicines.map { it.purpose })
-        assertFalse(scan.viewModel.done.isLookingUp)
-        assertEquals(1, scan.lookups.size)
-    }
-
-    @Test
-    fun `a medicine that is added comes last, after the first lookup is done`() = runTest(dispatcher) {
+    fun `a medicine that is added comes last`() = runTest(dispatcher) {
         val scan = Slowly()
         scan.readings.send(reading("Ofloxacin", isEarly = true))
         advanceUntilIdle()
         scan.readings.send(reading("Cefixime", "Ofloxacin"))
         advanceUntilIdle()
-        assertEquals(listOf("Ofloxacin", "Cefixime"), scan.viewModel.done.result.names)
+
+        assertEquals(listOf(medicine("Ofloxacin"), medicine("Cefixime")), scan.viewModel.done.result.medicines)
         assertEquals(listOf("Cefixime"), scan.viewModel.done.added)
-        // One request at a time: a second lookup would ask for the first label again.
-        assertEquals(listOf(listOf("Ofloxacin")), scan.lookups)
-
-        scan.answered(medicine("Ofloxacin", "Infections"))
-        advanceUntilIdle()
-        assertEquals(2, scan.lookups.size)
-        val (first, second) = scan.viewModel.done.result.medicines
-        assertEquals("Infections", first.purpose)
-        assertTrue(second.isLabelPending && scan.viewModel.done.isLookingUp)
-
-        scan.answered(medicine("Cefixime", "Bacteria"), medicine("Ofloxacin", "Infections"))
-        advanceUntilIdle()
-        assertEquals(listOf("Infections", "Bacteria"), scan.viewModel.done.result.medicines.map { it.purpose })
-        assertFalse(scan.viewModel.done.isLookingUp)
-    }
-
-    @Test
-    fun `a first label out of reach is tried again with the added one`() = runTest(dispatcher) {
-        val scan = Slowly()
-        scan.readings.send(reading("Ofloxacin", isEarly = true))
-        scan.answers.send(
-            Labels(reading("Ofloxacin").result.withoutPendingLabels(), true, LabelProblem.TIMEOUT),
-        )
-        advanceUntilIdle()
-        // Not while the photo is still being read.
-        assertFalse(scan.viewModel.done.canTryAgain)
-
-        scan.readings.send(reading("Ofloxacin", "Cefixime"))
-        advanceUntilIdle()
-        assertTrue(scan.viewModel.done.result.medicines.all { it.isLabelPending })
-        assertEquals(null, scan.viewModel.done.problem)
     }
 
     @Test
@@ -294,12 +162,11 @@ class ScannerViewModelTest {
     }
 
     @Test
-    fun `closing an early result stops the reading and its lookup`() = runTest(dispatcher) {
+    fun `closing an early result stops the reading`() = runTest(dispatcher) {
         val scan = Slowly()
         scan.readings.send(reading("Aspirin", isEarly = true))
         advanceUntilIdle()
         scan.viewModel.scanAgain()
-        scan.answered(medicine("Aspirin", "Pain"))
         scan.readings.send(reading("Aspirin", "Caffeine"))
         advanceUntilIdle()
 
@@ -311,94 +178,46 @@ class ScannerViewModelTest {
     fun `names stay when the rest cannot be read`() = runTest(dispatcher) {
         val viewModel = ScannerViewModel(
             { flow { emit(reading("Aspirin", isEarly = true)); throw IOException("core") } },
-            { flowOf(Labels(ScanResult(listOf(medicine("Aspirin", "Pain"))), true)) },
             io = dispatcher,
         )
         viewModel.scan { jpeg }
         advanceUntilIdle()
 
-        assertEquals("Pain", viewModel.done.result.medicines.single().purpose)
+        assertEquals(listOf("Aspirin"), viewModel.done.result.names)
         assertEquals(ScanState.Rest.FAILED, viewModel.done.rest)
     }
 
     @Test
-    fun `an added medicine is read aloud without repeating the first`() = runTest(dispatcher) {
-        val scan = Slowly()
-        fun say() = scan.viewModel.sentencesToSay(scan.viewModel.done)
-        scan.readings.send(reading("Aspirin", isEarly = true))
-        scan.answered(medicine("Aspirin", "pain reliever"))
-        advanceUntilIdle()
-        assertTrue(scan.viewModel.isNew(scan.viewModel.done))
-        assertEquals(
-            listOf("The medicine you scanned is Aspirin.", "It is commonly used as a pain reliever."),
-            say(),
-        )
+    fun `each sentence is read aloud once, and an added medicine without repeating the first`() =
+        runTest(dispatcher) {
+            val scan = Slowly()
+            fun say() = scan.viewModel.sentencesToSay(scan.viewModel.done)
+            val aspirin = Medicine("Aspirin", "pain reliever", "")
+            val caffeine = Medicine("Caffeine", "alertness aid", "", confidence = 90)
+            scan.readings.send(Reading(Outcome.FOUND, ScanResult(listOf(aspirin)), isEarly = true))
+            advanceUntilIdle()
+            assertTrue(scan.viewModel.isNew(scan.viewModel.done))
+            assertEquals(
+                listOf("The medicine you scanned is Aspirin.", "It is commonly used as a pain reliever."),
+                say(),
+            )
+            // A rotation shows the same result again.
+            assertFalse(scan.viewModel.isNew(scan.viewModel.done))
+            assertEquals(emptyList<String>(), say())
 
-        val unclear = medicine("Caffeine").copy(confidence = 90)
-        val again = medicine("Aspirin").copy(confidence = 95)
-        scan.readings.send(Reading(Outcome.FOUND, ScanResult(listOf(unclear, again))))
-        advanceUntilIdle()
-        assertFalse(scan.viewModel.isNew(scan.viewModel.done))
-        assertEquals(
-            listOf(
-                "The packet also has Caffeine.",
-                "Caffeine was not read clearly, so check it on the packet.",
-            ),
-            say(),
-        )
-        scan.answered(medicine("Caffeine", "alertness aid"), medicine("Aspirin", "pain reliever"))
-        advanceUntilIdle()
-        assertEquals(listOf("Caffeine is commonly used as an alertness aid."), say())
-    }
-
-    @Test
-    fun `closing the result ends its lookup`() = runTest(dispatcher) {
-        val answer = CompletableDeferred<Labels>()
-        val viewModel = viewModel({ flow { emit(answer.await()) } }) { found }
-
-        viewModel.scan { jpeg }
-        advanceUntilIdle()
-        viewModel.scanAgain()
-        answer.complete(complete)
-        advanceUntilIdle()
-
-        assertEquals(ScanState.Idle, viewModel.state.value)
-    }
-
-    @Test
-    fun `each sentence is read aloud once`() = runTest(dispatcher) {
-        val answers = mutableListOf(offline, offline, complete)
-        val gate = CompletableDeferred<Unit>()
-        val viewModel = viewModel({ flow { gate.await(); emit(answers.removeAt(0)) } }) { found }
-
-        viewModel.scan { jpeg }
-        advanceUntilIdle()
-        assertTrue(viewModel.isNew(viewModel.done))
-        assertEquals(listOf("The medicine you scanned is Ibuprofen."), viewModel.sentencesToSay(viewModel.done))
-        // A rotation shows the same result again.
-        assertFalse(viewModel.isNew(viewModel.done))
-        assertEquals(emptyList<String>(), viewModel.sentencesToSay(viewModel.done))
-
-        gate.complete(Unit)
-        advanceUntilIdle()
-        assertEquals(
-            listOf("The label details for it can't be reached right now."),
-            viewModel.sentencesToSay(viewModel.done),
-        )
-        viewModel.tryLabelsAgain()
-        advanceUntilIdle()
-        assertEquals(emptyList<String>(), viewModel.sentencesToSay(viewModel.done))
-        viewModel.tryLabelsAgain()
-        advanceUntilIdle()
-        assertEquals(
-            listOf(
-                "It is commonly used as a pain reliever.",
-                "However, the label has this warning.",
-                "Ulcers.",
-            ),
-            viewModel.sentencesToSay(viewModel.done),
-        )
-    }
+            val again = aspirin.copy(confidence = 95)
+            scan.readings.send(Reading(Outcome.FOUND, ScanResult(listOf(caffeine, again))))
+            advanceUntilIdle()
+            assertFalse(scan.viewModel.isNew(scan.viewModel.done))
+            assertEquals(
+                listOf(
+                    "The packet also has Caffeine.",
+                    "Caffeine was not read clearly, so check it on the packet.",
+                    "Caffeine is commonly used as an alertness aid.",
+                ),
+                say(),
+            )
+        }
 
     @Test
     fun `a flawed photo is held back, and read only when asked`() = runTest(dispatcher) {
@@ -477,7 +296,7 @@ class ScannerViewModelTest {
         val read = mutableListOf<ByteArray>()
         val viewModel = viewModel(shrink = { small }) {
             read += it.bytes
-            Reading(outcomes[read.size - 1], named, "Could be X or Y")
+            Reading(outcomes[read.size - 1], labelled, "Could be X or Y")
         }
         viewModel.scan(closeUp = { closeUp }) { jpeg }
         advanceUntilIdle()
@@ -537,7 +356,7 @@ class ScannerViewModelTest {
     fun `flaws are judged before shrinking`() = runTest(dispatcher) {
         val judged = mutableListOf<Photo>()
         val viewModel = ScannerViewModel(
-            { flowOf(found) }, { flowOf(complete) }, { judged += it; null }, { small }, dispatcher,
+            { flowOf(found) }, { judged += it; null }, { small }, dispatcher,
         )
 
         viewModel.scan(closeUp = { part }) { jpeg }

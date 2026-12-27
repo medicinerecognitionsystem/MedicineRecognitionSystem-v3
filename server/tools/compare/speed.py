@@ -1,10 +1,10 @@
 """
 Time and peak memory of v2's server and this one, taking turns on the same photos.
 
-    <v2>/.venv/Scripts/python speed.py --v2 <v2> --labels <folder of labels.py> [--rounds 5]
+    <v2>/.venv/Scripts/python speed.py --v2 <v2> [--rounds 5]
 
 Each photo is new to both servers each time (a byte is added at its end, and v2's
-saved text is deleted), but its label is already there. Close everything else.
+saved text is deleted). Close everything else.
 """
 
 import argparse
@@ -21,7 +21,6 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--v2", type=Path, required=True)
-parser.add_argument("--labels", type=Path, required=True)
 parser.add_argument("--rounds", type=int, default=5)
 parser.add_argument("--photos", nargs="*", default=["english_008.jpg", "english_060.jpg", "test_02.jpg", "test_12.jpg"])
 arguments = parser.parse_args()
@@ -29,11 +28,10 @@ here = Path(__file__).resolve().parent
 server = here.parents[1]
 v2 = arguments.v2.resolve()
 work = Path(tempfile.mkdtemp(prefix="medrec-speed-"))
-stand_in = "http://127.0.0.1:9000"
 PORTS = {"v2": 8002, "v3": 8003}
 COMMANDS = {
-    "v2": [sys.executable, here / "v2_server.py", v2, work / "v2", "--labels", stand_in],
-    "v3": [server / "build/Release/medrec_server.exe", "--data", work / "v3", "--label-service", stand_in],
+    "v2": [sys.executable, here / "v2_server.py", v2, work / "v2"],
+    "v3": [server / "build/Release/medrec_server.exe"],
 }
 
 
@@ -80,7 +78,6 @@ def peak_mb(pid):
 
 
 programs, pids = {}, {}
-labels = subprocess.Popen([sys.executable, here / "labels.py", arguments.labels], stdout=subprocess.DEVNULL)
 try:
     for who in PORTS:
         assert not is_up(who), f"something already runs on port {PORTS[who]}"
@@ -98,7 +95,7 @@ try:
         pids[who] = int(text.split("pid ")[1].split()[0]) if who == "v2" else programs[who].pid
         print(f"{who}: ready {ready:.1f} s after its start, first answer after {answered:.1f} s, "
               f"{peak_mb(pids[who])[0]:.0f} MB at most until then", flush=True)
-    for who in PORTS:  # labels and models warm
+    for who in PORTS:  # models warm
         for name in arguments.photos:
             send(who, name)
 
@@ -118,7 +115,7 @@ try:
 finally:
     if "v2" in pids:
         subprocess.run(["taskkill", "/F", "/PID", str(pids["v2"])], capture_output=True)
-    for program in (*programs.values(), labels):
+    for program in programs.values():
         program.kill()
         program.wait()
     shutil.rmtree(work, ignore_errors=True)

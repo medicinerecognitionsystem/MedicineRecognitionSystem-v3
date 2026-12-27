@@ -9,6 +9,8 @@ counts the answers that differ.
 * with --labels: files of real openFDA answers (see fetch_labels.py), also cut
   and shuffled
 
+Needs v2 as it was at its commit ebceac3, when it still asked openFDA.
+
     python tools/compare/rules.py --v2 <v2> [--labels <folder>]
 """
 

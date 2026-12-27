@@ -6,8 +6,10 @@ What the core uses is in [../core/THIRD_PARTY.md](../core/THIRD_PARTY.md); those
 |---|---|---|---|
 | [Crow](https://crowcpp.org) (ipkn, CrowCpp) | 1.3.5 | BSD-3-Clause, with parts under ISC and MIT | The web server, unchanged: one header. Also its SHA-1, which recognises the same photo |
 | [Asio](https://think-async.com/Asio/) (Christopher Kohlhoff) | 1.40.0 | BSL-1.0 | Sockets for Crow, and the threads for uploads |
-| [libcurl](https://curl.se/libcurl/) (Daniel Stenberg and others) | 8.24.0 | curl licence (MIT-like) | Asking RxNav and openFDA. Built from source as `libcurl.dll` |
-| [zlib](https://zlib.net) (Jean-loup Gailly, Mark Adler) | 1.4 | zlib | Inside libcurl, for zipped replies |
+| [libcurl](https://curl.se/libcurl/) (Daniel Stenberg and others) | 8.24.0 | curl licence (MIT-like) | Only in the tests, to ask the server. Built from source as `libcurl.dll` |
+| [zlib](https://zlib.net) (Jean-loup Gailly, Mark Adler) | 1.4 | zlib | Inside libcurl |
+
+[SQLite](https://sqlite.org) reads the descriptions. It is in the public domain, and the copy inside Windows is used.
 
 CMake downloads the four above at these versions and checks each against a fixed SHA-256. The licence texts are in
 `third_party/licenses`; those of the parts inside Crow are at the top of each part in `crow_all.h`.

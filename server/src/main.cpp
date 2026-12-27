@@ -4,15 +4,13 @@
 #include <map>
 #include <string>
 
-#include "fetch.h"
-#include "label_file.h"
+#include "descriptions.h"
 #include "medrec/core.h"
 #include "server.h"
 
 int main(int argc, char** argv) {
   std::map<std::string, std::string> options = {
-      {"--host", "127.0.0.1"}, {"--port", "8003"}, {"--core", "../core"},
-      {"--page", "static"},    {"--data", "data"}, {"--label-service", ""},
+      {"--host", "127.0.0.1"}, {"--port", "8003"}, {"--core", "../core"}, {"--page", "static"},
   };
   for (int i = 1; i < argc; i += 2) {
     auto option = options.find(argv[i]);
@@ -26,17 +24,11 @@ int main(int argc, char** argv) {
 
   try {
     auto started = std::chrono::steady_clock::now();
-    auto core = medrec::Core::from_folder(std::filesystem::path(options["--core"]).u8string());
-    LabelFile labels(core->store(), std::filesystem::path(options["--data"]) / "labels.json");
-
-    // For tests: http://localhost:9000 is asked for /api.fda.gov/drug/... instead.
-    const std::string stand_in = options["--label-service"];
-    auto fetch_label = [&](medrec::HttpRequest request) {
-      if (!stand_in.empty()) request.url.replace(0, std::string("https:/").size(), stand_in);
-      return fetch(request);
-    };
-    WebServer server({[&](std::string_view photo) { return core->scan_encoded(photo); }, fetch_label, core->store(),
-                      [&] { labels.save(); }},
+    const std::filesystem::path folder = options["--core"];
+    auto core = medrec::Core::from_folder(folder.u8string());
+    Descriptions descriptions(folder / "data/ingredient_descriptions.db");
+    WebServer server({[&](std::string_view photo) { return core->scan_encoded(photo); },
+                      [&](const std::string& name) { return descriptions.of(name); }},
                      options["--page"]);
 
     std::chrono::duration<double> seconds = std::chrono::steady_clock::now() - started;

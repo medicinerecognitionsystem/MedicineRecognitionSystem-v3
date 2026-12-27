@@ -83,7 +83,7 @@ final class SpokenResultTests: XCTestCase {
             sentences(Medicine(genericName: "Aspirin", purpose: "", warning: ""), caffeine),
             [
                 "You scanned 2 medicines: Aspirin and Caffeine.",
-                "There are no label details for Aspirin.",
+                "There is no description of Aspirin.",
                 "Caffeine is commonly used as an alertness aid.",
                 "However, do not use it for children under 12 years of age as a substitute for "
                     + "sleep.",
@@ -115,31 +115,34 @@ final class SpokenResultTests: XCTestCase {
         )
     }
 
-    func testNamesCanBeSaidBeforeTheLabelsAreThere() {
+    func testNamesAndLabelsCanBeSaidApart() {
         let aspirin = Medicine(genericName: "Aspirin", purpose: "Pain reliever", warning: "")
-        let waiting = Medicine(
-            genericName: "Caffeine", purpose: "", warning: "", confidence: 90, isLabelPending: true
-        )
-        let result = ScanResult(medicines: [aspirin, waiting])
+        let caffeine = Medicine(genericName: "Caffeine", purpose: "", warning: "", confidence: 90)
+        let result = ScanResult(medicines: [aspirin, caffeine])
 
         XCTAssertEqual(result.spokenNames, [
             "You scanned 2 medicines: Aspirin and Caffeine.",
             "Caffeine was not read clearly, so check it on the packet.",
         ])
-        XCTAssertEqual(result.spokenLabels(), ["Aspirin is commonly used as a pain reliever."])
-        XCTAssertEqual(result.spokenLabels(except: [aspirin]), [])
+        XCTAssertEqual(result.spokenLabels(), [
+            "Aspirin is commonly used as a pain reliever.",
+            "There is no description of Caffeine.",
+        ])
+        XCTAssertEqual(
+            result.spokenLabels(except: [aspirin]), ["There is no description of Caffeine."]
+        )
     }
 
-    func testAnUnclearNameAndAnUnreachableLabelAreBothSaid() {
+    func testAnUnclearNameAndAMissingFileAreBothSaid() {
         let medicine = Medicine(
             genericName: "Ibuprofen", purpose: "", warning: "",
-            confidence: 91, isLabelUnreachable: true
+            confidence: 91, isUnavailable: true
         )
 
         XCTAssertEqual(sentences(medicine), [
             "The medicine you scanned is Ibuprofen.",
             "The name was not read clearly, so check it on the packet.",
-            "The label details for it can't be reached right now.",
+            "The description of it can't be opened.",
         ])
     }
 }

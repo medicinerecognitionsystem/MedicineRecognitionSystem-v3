@@ -39,7 +39,7 @@ set(ZLIB_INSTALL OFF)
 FetchContent_MakeAvailable(asio zlib)
 add_library(ZLIB::ZLIB ALIAS zlibstatic)
 
-# A library of its own (libcurl.dll), because OpenCV in the core brings another zlib.
+# Only the tests use it, to ask the server. A library of its own (libcurl.dll), because OpenCV in the core brings another zlib.
 set(BUILD_SHARED_LIBS ON)
 set(BUILD_CURL_EXE OFF)
 set(BUILD_TESTING OFF)
@@ -70,17 +70,23 @@ add_subdirectory("${MEDREC_CORE}" core)
 # --- The server ---------------------------------------------------------------
 
 find_package(Threads REQUIRED)
-add_library(server_parts STATIC src/fetch.cpp src/label_file.cpp src/server.cpp src/uploads.cpp)
+add_library(server_parts STATIC src/descriptions.cpp src/server.cpp src/uploads.cpp)
 target_include_directories(server_parts PUBLIC src)
 target_include_directories(server_parts SYSTEM PRIVATE "${archives}/crow-1.3.5" "${asio_SOURCE_DIR}/include")
 target_compile_definitions(server_parts PRIVATE ASIO_STANDALONE CROW_DISABLE_STATIC_DIR)
-target_link_libraries(server_parts PUBLIC medrec_core PRIVATE CURL::libcurl Threads::Threads)
+target_link_libraries(server_parts PUBLIC medrec_core PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(server_parts PRIVATE winsqlite3)  # part of Windows
+else()
+  find_package(SQLite3 REQUIRED)
+  target_link_libraries(server_parts PRIVATE SQLite::SQLite3)
+endif()
 
 add_executable(medrec_server src/main.cpp)
 target_link_libraries(medrec_server PRIVATE server_parts)
 
 enable_testing()
-add_executable(server_tests "${MEDREC_CORE}/tests/main.cpp" tests/test_fetch.cpp tests/test_label_file.cpp
+add_executable(server_tests "${MEDREC_CORE}/tests/main.cpp" tests/test_descriptions.cpp
   tests/test_server.cpp tests/test_uploads.cpp)
 target_include_directories(server_tests PRIVATE "${MEDREC_CORE}/tests")
 target_include_directories(server_tests SYSTEM PRIVATE "${asio_SOURCE_DIR}/include")
@@ -106,6 +112,8 @@ endforeach()
 if(WIN32)
   foreach(program IN ITEMS medrec_server server_tests)
     add_custom_command(TARGET ${program} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      "${MEDREC_CORE}/deps/windows-x64/onnxruntime/lib/onnxruntime.dll" "$<TARGET_FILE:libcurl_shared>" "$<TARGET_FILE_DIR:${program}>")
+      "${MEDREC_CORE}/deps/windows-x64/onnxruntime/lib/onnxruntime.dll" "$<TARGET_FILE_DIR:${program}>")
   endforeach()
+  add_custom_command(TARGET server_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "$<TARGET_FILE:libcurl_shared>" "$<TARGET_FILE_DIR:server_tests>")
 endif()

@@ -3,17 +3,16 @@
 **This app has not been compiled or run yet.** We wrote it on a Windows computer without a Mac, so expect to fix things before it
 builds. None of the project's results come from an iPhone.
 
-Point the camera at a medicine packet, and the phone reads the name itself. It then asks openFDA what the medicine is for and who
-should avoid it. The app does not need our server, and without internet it should still show the name. It looks like v2's iPhone app
+Point the camera at a medicine packet, and the phone reads the name itself. The app then shows what the medicine is for and who
+should avoid it, from the descriptions it carries. It needs no server and no internet. It looks like v2's iPhone app
 and is meant to work like [v3's Android app](../android/README.md), whose README has the reasons and the measurements.
 
 Swift and SwiftUI, for iOS 17 or later. The reading is done by [the C++ core](../../core/README.md).
 
-## What leaves the phone
+## Nothing leaves the phone
 
-**Photos never do.** The app asks two services about a medicine's name, only over https: `rxnav.nlm.nih.gov` for its US name and
-`api.fda.gov` for its label. Every other host is refused, also in a redirect. Labels already looked up are kept in the
-app's own folder (`labels.json`), which shows what was scanned. The file is left out of backups and goes when the app is deleted.
+Photos are read on the phone, and the app asks nothing over the internet. The descriptions are in
+`core/data/ingredient_descriptions.db`, which is copied into the app ([how it is made](../../core/tools/descriptions/README.md)).
 
 ## Building it on a Mac
 
@@ -58,7 +57,7 @@ step 1, and in step 6 if macOS asks.
    xcodebuild test -project SwetSandhya.xcodeproj -scheme SwetSandhya -destination 'platform=iOS Simulator,name=iPhone 16' 2>&1 | tee build-app.log
    ```
 
-   If the list has no iPhone, add one in Xcode under Window > Devices and Simulators. It must end with "TEST SUCCEEDED". The 103 tests need no internet.
+   If the list has no iPhone, add one in Xcode under Window > Devices and Simulators. It must end with "TEST SUCCEEDED". The 78 tests need no internet.
    If the app builds and only some tests fail, keep the log and go on.
 6. **On an iPhone** with iOS 17 or later. The simulator has no camera.
    1. Open `SwetSandhya.xcodeproj`. In Xcode's settings, under Accounts, add an Apple account. A free one is enough; the app then works for 7 days.
@@ -94,10 +93,11 @@ The logs contain the Mac's user name in folder paths. Leave `core/deps` as it is
   is stopped, the live picture and the light must come back, without a black moment between. Try it with the light on.
 - Quick changes: stop a scan and start the next at once (is that photo bright and sharp?), leave the app during a scan and come back, "Too dark" with
   "Scan anyway" (cover the lens a little), and close the sheet while it still says "Still reading the packet".
-- What the movements cost: the brackets, the ring round the shutter, and the small wheel beside "Fetching information from openFDA". In Xcode, look at the app's CPU use
-  (Debug navigator) while the wheel turns, and in Instruments at the main thread during a scan. On Android movements had doubled the time to the name.
+- What the movements cost: the brackets, and the ring round the shutter. In Xcode, look at the app's CPU use
+  (Debug navigator) and in Instruments at the main thread during a scan. On Android movements had doubled the time to the name.
 - The memory that Xcode shows while a photo is read (Debug navigator, Memory).
-- Stopping a scan halfway, a scan without internet and then "Try again", and "Choose a photo".
+- A scan in airplane mode: the description and its date, "From US drug labels, 25 December 2026", must be there.
+- Stopping a scan halfway, and "Choose a photo".
 - Whether the result sheet stays open while more is read.
 
 ### Where the libraries come from
@@ -124,8 +124,8 @@ and put the resulting `onnxruntime.xcframework` in place of the other.
    symbol" means that one is missing.
 3. **Swift errors.** The code was only checked for its grammar, not for types or for the rules about threads. In step 5 they show as "error:" with a file and a line.
 4. **The camera coming back.** The photo makes room when Apple's preview layer says that it shows a picture (`isPreviewing`), or after two seconds. How exact that is, only a phone shows.
-5. **The result sheet.** It must stay open and update in place while the rest is read and labels arrive.
-6. **The tests of redirects** in `LabelWebTests`. They depend on how Apple's test hook behaves.
+5. **The result sheet.** It must stay open and update in place while the rest is read.
+6. **The descriptions.** `Core/Descriptions.swift` uses the SQLite that is part of iOS, through `import SQLite3`. It was not compiled either.
 7. **Shrinking.** The averaging is a copy of Android's, but Apple opens JPEG files itself, so pixels can differ a little. Repeat
    the 143 comparison photos before giving any accuracy for the iPhone.
 
@@ -134,15 +134,15 @@ and put the resulting `onnxruntime.xcframework` in place of the other.
 | File | What it does |
 |---|---|
 | `Core/MedrecBridge.mm`, `Core/NativeCore.swift` | The core's C interface for Swift. Each object frees what it owns |
-| `Core/MedicineCore.swift`, `Core/Shared.swift` | One core for the whole app: loading, reading, looking up, saving labels, freeing memory |
-| `Core/LabelWeb.swift` | The two hosts, time limits, redirects |
+| `Core/MedicineCore.swift`, `Core/Shared.swift` | One core for the whole app: loading, reading, freeing memory |
+| `Core/Descriptions.swift` | Finding a description in the SQLite file from the core |
 | `Camera/CameraController.swift` | The camera and its light: on, off, paused, taking a photo. Only the newest wish counts |
 | `Models/Photo.swift`, `Models/Pixels.swift` | Cropping, shrinking, turning upright |
 | `Screens/ScannerModel.swift` | The steps of a scan and what the screen shows |
 
 - **What is read.** The part inside the brackets with an 8% margin, or the part chosen from a library photo, shrunk to 1000 pixels on its longest
   side. Only if that has no medicine, the whole camera photo, or the chosen part, is read in full.
-- **Largest lines first.** Their name is shown at once and looked up while the rest is read. A line above "Scan another" says how far the reading is.
+- **Largest lines first.** Their name and description are shown at once, while the rest is read. A line above "Scan another" says how far the reading is.
 - **The camera is off while a photo is read,** and so is the light. The photo stands in its place, also a library photo, until the live picture is back. On Android the running
   camera slowed the reading much. Leaving the app turns the light off for good, as in v2.
 - **Movements use only SwiftUI's own effects** (moving, scaling, turning), which Apple says run
@@ -152,7 +152,7 @@ and put the resulting `onnxruntime.xcframework` in place of the other.
   [the core's README](../../core/README.md). If one of the four models is missing, no photo can be read.
 - **No strength and no match percentage** are shown. Read the strength from the packet. The voice says if a name was not read clearly.
 - **Stopping.** The shutter stops a scan, and closing the sheet stops what is still being read. The next scan waits until the core has stopped.
-- **Memory.** The models are loaded when the app opens, and freed on a memory warning once no scan or lookup uses them.
+- **Memory.** The models are loaded when the app opens, and freed on a memory warning once no scan uses them.
 - **Debug builds are optimised too,** because shrinking a photo goes over every pixel in Swift.
 
 The app has not been prepared for the App Store. The licences of the parts made by others are in `licences.txt` inside the app, but no screen shows them.

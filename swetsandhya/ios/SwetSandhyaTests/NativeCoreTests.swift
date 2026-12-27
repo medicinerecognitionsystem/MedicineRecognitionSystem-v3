@@ -63,21 +63,14 @@ final class NativeCoreTests: XCTestCase {
     private func reading(_ photo: Data) throws -> Reading {
         let steps = try core().steps(picture(photo))
         let first = try XCTUnwrap(steps.first())
-        return try Reading(scan: steps.hasMore ? XCTUnwrap(steps.full()) : first, isEarly: false)
-    }
-
-    private func label(_ name: String) -> Answer {
-        .response(status: 200, body: Data("""
-        {"results": [{"openfda": {"generic_name": ["\(name)"]}, "purpose": ["Purpose Pain reliever"],
-          "do_not_use": ["Do not use for “ulcers” – β"]}]}
-        """.utf8))
+        let scan = try steps.hasMore ? XCTUnwrap(steps.full()) : first
+        return try Reading(json: scan.json) { _ in .nothing }
     }
 
     func testReadsAName() throws {
         let medicines = try reading(photo(of: "Ibuprofen 400 mg", "Tablets")).result.medicines
 
         XCTAssertEqual(medicines.map(\.genericName), ["Ibuprofen"])
-        XCTAssertEqual(medicines.map(\.isLabelPending), [true])
     }
 
     func testReadsTheLargestLinesFirst() throws {
@@ -155,48 +148,5 @@ final class NativeCoreTests: XCTestCase {
         XCTAssertFalse(blank.hasText)
         XCTAssertEqual(try reading(Data("not a photo".utf8)).outcome, .badImage)
         XCTAssertEqual(try reading(Data()).outcome, .badImage)
-    }
-
-    func testLooksUpALabelAndRemembersIt() throws {
-        let core = try self.core()
-        let scan = try XCTUnwrap(reading(photo(of: "Naproxen")).scan)
-        let lookup = try core.lookUp(scan)
-        var hosts: [String?] = []
-        while let request = lookup.next() {
-            XCTAssertGreaterThan(request.timeoutMillis, 0)
-            hosts.append(URL(string: request.url)?.host())
-            lookup.answer(hosts.last == "api.fda.gov" ? label("NAPROXEN") : .failed)
-        }
-        XCTAssertEqual(hosts.last, "api.fda.gov")
-        XCTAssertTrue(hosts.dropLast().allSatisfy { $0 == "rxnav.nlm.nih.gov" })
-        let medicine = try XCTUnwrap(ScanResult(json: object(lookup.json())).medicines.first)
-        XCTAssertEqual(medicine.purposeText, "Pain reliever")
-        // Not plain ASCII, so it shows whether text survives the crossing.
-        XCTAssertTrue(medicine.warning.contains("“ulcers” – β"), medicine.warning)
-        XCTAssertNil(try core.lookUp(scan).next())
-
-        let saved = try core.saved()
-        XCTAssertTrue(String(decoding: saved, as: UTF8.self).contains("“ulcers” – β"))
-        XCTAssertTrue(core.restore(saved))
-        XCTAssertFalse(core.restore(saved.dropLast(5)))
-    }
-
-    func testRepeatsAFailedRequestButNotATimeout() throws {
-        let core = try self.core()
-        let scan = try XCTUnwrap(reading(photo(of: "Aspirin")).scan)
-        func labelRequests(_ answer: Answer) throws -> Int {
-            let lookup = try core.lookUp(scan)
-            var asked = 0
-            while let request = lookup.next() {
-                if request.url.contains("api.fda.gov") { asked += 1 }
-                if asked == 2 { XCTAssertGreaterThan(request.delayMillis, 0) }
-                lookup.answer(answer)
-            }
-            let end = try ScanResult(json: object(lookup.json())).medicines
-            XCTAssertEqual(end.map(\.isLabelUnreachable), [true])
-            return asked
-        }
-        XCTAssertEqual(try labelRequests(.failed), 2)
-        XCTAssertEqual(try labelRequests(.timeout), 1)
     }
 }

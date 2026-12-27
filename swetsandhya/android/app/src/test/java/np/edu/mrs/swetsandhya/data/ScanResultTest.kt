@@ -1,77 +1,29 @@
 package np.edu.mrs.swetsandhya.data
 
-import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScanResultTest {
-    private fun parse(json: String) = ScanResult.fromJson(JSONObject(json)).medicines
-
     @Test
-    fun `splits joined names and trims them`() {
-        val medicines = parse(
-            """{"genericName": "  Ibuprofen ,  Aspirin ",
-                "purpose": ["Pain reliever", "Fever reducer"],
-                "do_not_use": ["NSAID allergy", "Stomach ulcers"]}""",
-        )
+    fun `descriptions that cannot be opened are told apart from none`() {
+        val names = JSONArray("""[{"name": "Ibuprofen", "confidence": 91}, {"name": "Aspirin"}]""")
+        val (first, second) = ScanResult.of(names) {
+            if (it == "Ibuprofen") Known.Unavailable else Known.Nothing
+        }.medicines
 
-        assertEquals(
-            listOf(
-                Medicine("Ibuprofen", "Pain reliever", "NSAID allergy"),
-                Medicine("Aspirin", "Fever reducer", "Stomach ulcers"),
-            ),
-            medicines,
-        )
+        assertTrue(first.isUnclear && first.isUnavailable)
+        assertFalse(second.isUnclear || second.isUnavailable)
+        assertFalse(first.hasPurpose || first.hasWarning || second.hasPurpose || second.hasWarning)
     }
 
     @Test
-    fun `empty, missing and wrongly typed fields give no medicines`() {
-        assertTrue(parse("""{"genericName": "", "purpose": [], "do_not_use": []}""").isEmpty())
-        assertTrue(parse("{}").isEmpty())
-        assertTrue(
-            parse("""{"genericName": 42, "purpose": "text", "do_not_use": null}""").isEmpty(),
-        )
-    }
+    fun `what is shown keeps its place`() {
+        fun result(vararg names: String) = ScanResult(names.map { Medicine(it, "", "") })
 
-    @Test
-    fun `fewer purposes than names leaves the section blank`() {
-        val medicines = parse(
-            """{"genericName": "Ibuprofen, Aspirin", "purpose": ["Pain"], "do_not_use": []}""",
-        )
-
-        assertEquals(2, medicines.size)
-        assertFalse(medicines[1].hasPurpose)
-    }
-
-    @Test
-    fun `more purposes than names still surfaces every purpose`() {
-        val medicines = parse(
-            """{"genericName": "Ibuprofen", "purpose": ["Pain", "Fever"], "do_not_use": []}""",
-        )
-
-        assertEquals(Medicine("Unnamed medicine", "Fever", ""), medicines[1])
-    }
-
-    @Test
-    fun `entries with nothing in them are dropped`() {
-        val medicines = parse(
-            """{"genericName": "Ibuprofen", "purpose": ["Pain", "", ""],
-                "do_not_use": ["", "", ""]}""",
-        )
-
-        assertEquals(1, medicines.size)
-    }
-
-    @Test
-    fun `null list items become blank`() {
-        val medicine = parse(
-            """{"genericName": "Ibuprofen", "purpose": [null], "do_not_use": ["Ulcers"]}""",
-        ).single()
-
-        assertFalse(medicine.hasPurpose)
-        assertEquals("Ulcers", medicine.warning)
+        assertEquals(listOf("B", "A", "C"), result("A", "C", "B").inOrderOf(listOf("B", "A")).names)
     }
 
     private fun purpose(text: String) = Medicine("X", text, "")
@@ -102,45 +54,6 @@ class ScanResultTest {
             assertEquals("Warning", warning(text).warningTitle)
             assertEquals(text, warning(text).warningText)
         }
-    }
-
-    @Test
-    fun `keeps how clearly each name was read and what became of its label`() {
-        val (first, second) = parse(
-            """{"genericName": "Paracetamol, Caffeine", "purpose": ["", ""],
-                "do_not_use": ["", ""], "medicines": [
-                {"confidence": 91, "matchedBy": "ingredient",
-                 "labelStatus": "unreachable"},
-                {"confidence": 100, "matchedBy": "brand",
-                 "labelStatus": "no_label"}]}""",
-        )
-
-        assertTrue(first.isUnclear)
-        assertTrue(first.isLabelUnreachable)
-        assertFalse(second.isUnclear)
-        assertFalse(second.isLabelUnreachable)
-    }
-
-    private val halfway = """{"genericName": "Ibuprofen, Aspirin", "purpose": ["Pain", ""],
-        "do_not_use": ["", ""], "medicines": [
-        {"labelStatus": "found"}, {"labelStatus": "unreachable"}]}"""
-
-    @Test
-    fun `what cannot be reached is still to come until the lookup is complete`() {
-        val (found, waiting) = ScanResult.fromJson(JSONObject(halfway), isComplete = false).medicines
-        assertFalse(found.isLabelPending)
-        assertTrue(waiting.isLabelPending)
-        assertFalse(waiting.isLabelUnreachable)
-    }
-
-    @Test
-    fun `another try keeps the labels that were found`() {
-        val failed = ScanResult.fromJson(JSONObject(halfway))
-        val (found, waiting) = failed.withLabelsPendingAgain().medicines
-
-        assertEquals(failed.medicines[0], found)
-        assertTrue(waiting.isLabelPending)
-        assertEquals(failed, failed.withLabelsPendingAgain().withoutPendingLabels())
     }
 
     @Test

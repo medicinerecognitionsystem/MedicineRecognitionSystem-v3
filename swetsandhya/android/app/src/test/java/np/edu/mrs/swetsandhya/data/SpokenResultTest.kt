@@ -81,7 +81,7 @@ class SpokenResultTest {
         assertEquals(
             listOf(
                 "You scanned 2 medicines: Aspirin and Caffeine.",
-                "There are no label details for Aspirin.",
+                "There is no description of Aspirin.",
                 "Caffeine is commonly used as an alertness aid.",
                 "However, do not use it for children under 12 years of age as a substitute for " +
                     "sleep.",
@@ -116,10 +116,10 @@ class SpokenResultTest {
     }
 
     @Test
-    fun `names can be said before the labels are there`() {
+    fun `what was said already is left out`() {
         val aspirin = Medicine("Aspirin", "Pain reliever", "")
-        val waiting = Medicine("Caffeine", "", "", confidence = 90, isLabelPending = true)
-        val result = ScanResult(listOf(aspirin, waiting))
+        val caffeine = Medicine("Caffeine", "", "", confidence = 90)
+        val result = ScanResult(listOf(aspirin, caffeine))
 
         assertEquals(
             listOf(
@@ -128,20 +128,19 @@ class SpokenResultTest {
             ),
             result.spokenNames(),
         )
-        assertEquals(listOf("Aspirin is commonly used as a pain reliever."), result.spokenLabels())
-        assertEquals(emptyList<String>(), result.spokenLabels(except = listOf(aspirin)))
+        assertEquals(listOf("There is no description of Caffeine."), result.spokenLabels(except = listOf(aspirin)))
     }
 
     @Test
-    fun `an unclear name and an unreachable label are both said`() {
+    fun `an unclear name and a missing description are both said`() {
         val medicine =
-            Medicine("Ibuprofen", "", "", confidence = 91, isLabelUnreachable = true)
+            Medicine("Ibuprofen", "", "", confidence = 91, isUnavailable = true)
 
         assertEquals(
             listOf(
                 "The medicine you scanned is Ibuprofen.",
                 "The name was not read clearly, so check it on the packet.",
-                "The label details for it can't be reached right now.",
+                "The description of it can't be opened.",
             ),
             ScanResult(listOf(medicine)).spokenSentences(),
         )

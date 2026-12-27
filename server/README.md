@@ -17,7 +17,7 @@ cmake --build build --config Release --parallel
 ```
 
 The first command also downloads Crow, Asio, libcurl and zlib to `deps` (10 MB) and checks them against fixed
-checksums. We have built it on Windows only.
+checksums. Only the tests use libcurl and zlib. SQLite is part of Windows; elsewhere CMake looks for it. We have built it on Windows only.
 
 ## Running
 
@@ -33,15 +33,11 @@ Then open http://localhost:8003. Ctrl+C stops it.
 |---|---|---|
 | `--port` | `8003` | |
 | `--host` | `127.0.0.1` | Only this computer. `0.0.0.0` also lets phones on the same Wi-Fi open the page |
-| `--core` | `../core` | The folder with the core's `models` and `data` |
+| `--core` | `../core` | The folder with the core's `models` and `data`, also the descriptions |
 | `--page` | `static` | The files of the page, read once at the start |
-| `--data` | `data` | Where the labels are kept |
-| `--label-service` | | For tests: a stand-in for RxNav and openFDA |
 
 Use it only on a network you trust. It has no sign-in and no https, and Crow receives a whole upload before
 its size can be checked.
-
-If the internet goes through a proxy, set `HTTPS_PROXY`. Unlike Python, libcurl does not read it from Windows' settings.
 
 ## Testing
 
@@ -56,9 +52,8 @@ To compare with v2, whose folder must have its `.venv` and photos, start each of
 
 | Command | What it does |
 |---|---|
-| `python tools/compare/labels.py <folder> --record` | Stands in for RxNav and openFDA. Asks them once for each question and saves the reply; without `--record` it uses only saved ones |
-| `python tools/compare/v2_server.py <v2> <empty folder> --labels http://127.0.0.1:9000` | v2's server, on port 8002 |
-| `build\Release\medrec_server.exe --data <empty folder> --label-service http://127.0.0.1:9000` | This server |
+| `python tools/compare/v2_server.py <v2> <empty folder>` | v2's server, on port 8002 |
+| `build\Release\medrec_server.exe` | This server |
 
 Then `python tools/compare/compare.py --v2 <v2>` with:
 
@@ -67,7 +62,6 @@ Then `python tools/compare/compare.py --v2 <v2>` with:
 | `photos --save results.json`, then `report results.json` | The whole answer for each of the 143 photos, and the score with v2's rules |
 | `uploads` | Bad and odd uploads |
 | `together` | Eight uploads at once. Start both servers anew first, so that neither knows the photos |
-| `down` | Start both servers with `HTTPS_PROXY=http://127.0.0.1:1` and without the stand-in first, so that openFDA cannot be reached |
 
 `python tools/compare/speed.py` measures time and memory. It starts the servers itself.
 
@@ -102,10 +96,10 @@ As v2's [docs/api.md](https://github.com/medicinerecognitionsystem/MedicineRecog
 
 ## What it keeps
 
+It asks nothing over the internet. The descriptions come from [the core's file](../core/tools/descriptions/README.md).
+
 - **No photos.** v2 stored every upload in `MRS/media`, although nothing used them.
 - **What was read in the last 200 photos,** in memory only, so that the same file again is answered at once. v2 kept this in files.
-- **Labels and US names,** in `data/labels.json`, so that openFDA is asked once for each medicine, also after a restart. Delete the
-  file to ask again.
 - It prints the time, status and duration of each upload, not what was read. v2's log had the text of every packet.
 
 ## How it works
@@ -114,7 +108,6 @@ As v2's [docs/api.md](https://github.com/medicinerecognitionsystem/MedicineRecog
 |---|---|
 | `src/server.cpp` | Routes, the photos already read, and one upload from start to end |
 | `src/uploads.cpp` | Finding the photo in the form, and v2's checks and messages |
-| `src/fetch.cpp` | Asking RxNav and openFDA, with a limit for the whole request |
-| `src/label_file.cpp` | Labels between starts |
+| `src/descriptions.cpp` | Finding a description in the SQLite file |
 
 Uploads run on 16 threads of their own, so the page still answers while photos are read. Photos are read one at a time, as in v2.

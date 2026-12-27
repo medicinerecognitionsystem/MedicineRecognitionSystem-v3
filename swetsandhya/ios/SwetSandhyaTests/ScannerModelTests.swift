@@ -4,7 +4,6 @@ import XCTest
 @MainActor
 final class ScannerModelTests: XCTestCase {
     private typealias Readings = AsyncThrowingStream<Reading, Error>
-    private typealias Answers = AsyncThrowingStream<Labels, Error>
 
     private struct Broken: Error {}
 
@@ -12,18 +11,10 @@ final class ScannerModelTests: XCTestCase {
     private let part = Photo(data: Data([0xFF, 0xD8, 0xFF, 1]), format: .jpeg)
     private let small = Pixels(values: [1, 2, 3, 255], width: 1, height: 1)
 
-    private let named = ScanResult(
-        medicines: [Medicine(genericName: "Ibuprofen", purpose: "", warning: "", isLabelPending: true)]
-    )
     private let labelled = ScanResult(
         medicines: [Medicine(genericName: "Ibuprofen", purpose: "Pain reliever", warning: "Ulcers")]
     )
-    private var unreachable: ScanResult { named.withoutPendingLabels() }
-    private var found: Reading { Reading(.found, result: named) }
-    private var complete: Labels { Labels(result: labelled, isComplete: true) }
-    private var offline: Labels {
-        Labels(result: unreachable, isComplete: true, problem: .noConnection)
-    }
+    private var found: Reading { Reading(.found, result: labelled) }
 
     /// A stream that gives `values` and ends, with `error` if there is one.
     private func stream<Value>(_ values: Value..., error: Error? = nil) -> AsyncThrowingStream<Value, Error> {
@@ -34,13 +25,11 @@ final class ScannerModelTests: XCTestCase {
     }
 
     private func model(
-        labels: ((Reading) -> Labels)? = nil,
         flaw: PhotoFlaw? = nil,
         shrink: @escaping @Sendable (Photo) -> Pixels? = { _ in nil },
         read: @escaping (Picture) throws -> Reading
     ) -> ScannerModel {
-        let complete = self.complete
-        return ScannerModel(
+        ScannerModel(
             readNames: { photo in
                 do {
                     return self.stream(try read(photo))
@@ -48,7 +37,6 @@ final class ScannerModelTests: XCTestCase {
                     return Readings { $0.finish(throwing: error) }
                 }
             },
-            labelsOf: { self.stream(labels?($0) ?? complete) },
             flaw: { _ in flaw },
             shrink: shrink
         )
@@ -74,10 +62,10 @@ final class ScannerModelTests: XCTestCase {
     /// Long enough for something that should not happen.
     private func settle() async { try? await Task.sleep(for: .milliseconds(100)) }
 
-    private func medicine(_ name: String, _ label: String? = nil, confidence: Int? = nil) -> Medicine {
+    private func medicine(_ name: String, confidence: Int? = nil) -> Medicine {
         Medicine(
-            genericName: name, purpose: label ?? "", warning: "",
-            confidence: confidence, isLabelPending: label == nil
+            genericName: name, purpose: "For \(name.lowercased()) things", warning: "",
+            confidence: confidence
         )
     }
 
@@ -85,24 +73,14 @@ final class ScannerModelTests: XCTestCase {
         Reading(.found, result: ScanResult(medicines: names.map { medicine($0) }), isEarly: isEarly)
     }
 
-    /// A scan whose steps and answers come when the test says so.
+    /// A scan whose steps come when the test says so.
     @MainActor
     private final class Slowly {
         let readings = Readings.makeStream()
-        private(set) var lookups: [[String]] = []
-        private var answers: Answers.Continuation?
         private(set) var model: ScannerModel!
 
         init(_ jpeg: Data) {
-            model = ScannerModel(
-                readNames: { [readings] _ in readings.stream },
-                labelsOf: { [unowned self] reading in
-                    let (stream, continuation) = Answers.makeStream()
-                    lookups.append(reading.result.names)
-                    answers = continuation
-                    return stream
-                }
-            )
+            model = ScannerModel(readNames: { [readings] _ in readings.stream })
             model.scan { jpeg }
         }
 
@@ -115,169 +93,48 @@ final class ScannerModelTests: XCTestCase {
             readings.continuation.yield(reading)
             if !reading.isEarly { readings.continuation.finish() }
         }
-
-        /// Answers the newest lookup.
-        func answered(_ medicines: Medicine..., problem: LabelProblem? = nil) {
-            answers?.yield(
-                Labels(result: ScanResult(medicines: medicines), isComplete: true, problem: problem)
-            )
-            answers?.finish()
-        }
     }
 
-    // MARK: The name first, then its label
+    // MARK: The result
 
-    func testTheNameIsShownBeforeItsLabelWhichThenFillsIn() async throws {
+    func testTheNameAndItsDescriptionAreShownTogether() async throws {
         let scan = Slowly(jpeg)
         XCTAssertEqual(scan.model.state, .scanning)
         scan.read(found)
-        await wait { scan.lookups.count == 1 }
-        XCTAssertEqual(try done(scan.model).result, named)
-        XCTAssertTrue(try done(scan.model).isLookingUp)
+        await wait { scan.done != nil }
+        XCTAssertEqual(try done(scan.model).result, labelled)
         XCTAssertEqual(try done(scan.model).photo.data, jpeg)
         XCTAssertNil(try done(scan.model).restText)
 
-        scan.answered(labelled.medicines[0])
-        await wait { scan.done?.isLookingUp == false }
-        XCTAssertEqual(try done(scan.model).result, labelled)
-        XCTAssertFalse(try done(scan.model).canTryAgain)
-
         scan.model.scanAgain()
-        XCTAssertEqual(scan.model.state, .idle)
-    }
-
-    func testWithoutInternetTheNameStaysAndAnotherTryDoesNotReadThePhotoAgain() async throws {
-        var reads = 0
-        var answers = [offline, complete]
-        let found = self.found
-        let model = self.model(labels: { _ in answers.removeFirst() }) { _ in reads += 1; return found }
-
-        await model.scan { self.jpeg }?.value
-        XCTAssertEqual(try done(model).result, unreachable)
-        XCTAssertEqual(try done(model).problem, .noConnection)
-        XCTAssertTrue(try done(model).canTryAgain)
-
-        let retry = model.tryLabelsAgain()
-        XCTAssertEqual(try done(model).result, named)
-        XCTAssertTrue(try done(model).isLookingUp)
-        await retry?.value
-        XCTAssertEqual(try done(model).result, labelled)
-        XCTAssertNil(try done(model).problem)
-        XCTAssertEqual(reads, 1)
-    }
-
-    func testAnotherTryIsOnlyPossibleWhenALabelIsMissing() async {
-        let found = self.found
-        let model = self.model { _ in found }
-
-        XCTAssertNil(model.tryLabelsAgain())
-        await model.scan { self.jpeg }?.value
-        XCTAssertNil(model.tryLabelsAgain())
-    }
-
-    func testALookupThatBreaksLeavesTheNameWithAWayToTryAgain() async throws {
-        let found = self.found
-        let model = ScannerModel(
-            readNames: { _ in self.stream(found) },
-            labelsOf: { _ in Answers { $0.finish(throwing: Broken()) } }
-        )
-
-        await model.scan { self.jpeg }?.value
-
-        XCTAssertEqual(try done(model).result, unreachable)
-        XCTAssertEqual(try done(model).problem, .service)
-        XCTAssertTrue(try done(model).canTryAgain)
-    }
-
-    func testClosingTheResultEndsItsLookup() async {
-        let scan = Slowly(jpeg)
-        scan.read(found)
-        await wait { scan.lookups.count == 1 }
-
-        scan.model.scanAgain()
-        scan.answered(labelled.medicines[0])
-        await settle()
-
         XCTAssertEqual(scan.model.state, .idle)
     }
 
     // MARK: The largest lines first
 
-    func testTheFirstNameAndItsLabelDoNotWaitForTheRest() async throws {
+    func testTheFirstNameDoesNotWaitForTheRest() async throws {
         let scan = Slowly(jpeg)
         scan.read(reading("Aspirin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
-        XCTAssertEqual(try done(scan.model).result.names, ["Aspirin"])
+        await wait { scan.done != nil }
+        XCTAssertEqual(try done(scan.model).result.medicines, [medicine("Aspirin")])
         XCTAssertEqual(try done(scan.model).restText, "Still reading the packet")
-
-        scan.answered(medicine("Aspirin", "Pain"))
-        await wait { scan.done?.result.medicines[0].purpose == "Pain" }
-        XCTAssertEqual(try done(scan.model).rest, .reading)
 
         scan.read(reading("Aspirin"))
         await wait { scan.done?.rest == .read }
-        XCTAssertEqual(try done(scan.model).result.medicines.map(\.purpose), ["Pain"])
-        XCTAssertFalse(try done(scan.model).isLookingUp)
         XCTAssertEqual(try done(scan.model).added, [])
         XCTAssertEqual(try done(scan.model).restText, "Whole packet read")
-        await settle()
-        XCTAssertEqual(scan.lookups.count, 1)
     }
 
-    func testALookupThatIsRunningGoesOnWhenTheRestAddsNothing() async throws {
-        let scan = Slowly(jpeg)
-        scan.read(reading("Aspirin", "Caffeine", isEarly: true))
-        await wait { scan.lookups.count == 1 }
-        scan.read(reading("Caffeine", "Aspirin"))
-        await wait { scan.done?.rest == .read }
-        XCTAssertTrue(try done(scan.model).isLookingUp)
-
-        scan.answered(medicine("Aspirin", "Pain"), medicine("Caffeine", "Sleep"))
-        await wait { scan.done?.isLookingUp == false }
-        // In the order that is on screen already.
-        XCTAssertEqual(try done(scan.model).result.medicines.map(\.purpose), ["Pain", "Sleep"])
-        await settle()
-        XCTAssertEqual(scan.lookups.count, 1)
-    }
-
-    func testAMedicineThatIsAddedComesLastAfterTheFirstLookupIsDone() async throws {
+    func testWhatIsOnScreenKeepsItsPlaceAndAnAddedMedicineComesLast() async throws {
         let scan = Slowly(jpeg)
         scan.read(reading("Ofloxacin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
+        await wait { scan.done != nil }
         scan.read(reading("Cefixime", "Ofloxacin"))
         await wait { scan.done?.rest == .read }
+
         XCTAssertEqual(try done(scan.model).result.names, ["Ofloxacin", "Cefixime"])
+        XCTAssertEqual(try done(scan.model).added, ["Cefixime"])
         XCTAssertEqual(try done(scan.model).restText, "Also in the packet: Cefixime")
-        // One request at a time: a second lookup would ask for the first label again.
-        await settle()
-        XCTAssertEqual(scan.lookups, [["Ofloxacin"]])
-
-        scan.answered(medicine("Ofloxacin", "Infections"))
-        await wait { scan.lookups.count == 2 }
-        XCTAssertEqual(try done(scan.model).result.medicines[0].purpose, "Infections")
-        XCTAssertTrue(try done(scan.model).result.medicines[1].isLabelPending)
-        XCTAssertTrue(try done(scan.model).isLookingUp)
-
-        scan.answered(medicine("Cefixime", "Bacteria"), medicine("Ofloxacin", "Infections"))
-        await wait { scan.done?.isLookingUp == false }
-        XCTAssertEqual(try done(scan.model).result.medicines.map(\.purpose), ["Infections", "Bacteria"])
-    }
-
-    func testAFirstLabelOutOfReachIsTriedAgainWithTheAddedOne() async throws {
-        let scan = Slowly(jpeg)
-        scan.read(reading("Ofloxacin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
-        scan.answered(
-            reading("Ofloxacin").result.withoutPendingLabels().medicines[0], problem: .timeout
-        )
-        await wait { scan.done?.isLookingUp == false }
-        // Not while the photo is still being read.
-        XCTAssertFalse(try done(scan.model).canTryAgain)
-
-        scan.read(reading("Ofloxacin", "Cefixime"))
-        await wait { scan.lookups.count == 2 }
-        XCTAssertTrue(try done(scan.model).result.medicines.allSatisfy(\.isLabelPending))
-        XCTAssertNil(try done(scan.model).problem)
     }
 
     func testAnEarlyResultWithoutAMedicineShowsNothing() async throws {
@@ -293,18 +150,17 @@ final class ScannerModelTests: XCTestCase {
         }
     }
 
-    func testClosingAnEarlyResultStopsTheReadingAndItsLookup() async {
+    func testClosingAnEarlyResultStopsTheReading() async {
         let scan = Slowly(jpeg)
         let stopped = expectation(description: "The reading was stopped")
         scan.readings.continuation.onTermination = { end in
             if case .cancelled = end { stopped.fulfill() }
         }
         scan.read(reading("Aspirin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
+        await wait { scan.done != nil }
 
         scan.model.scanAgain()
         await fulfillment(of: [stopped], timeout: 2)
-        scan.answered(medicine("Aspirin", "Pain"))
         await settle()
 
         XCTAssertEqual(scan.model.state, .idle)
@@ -313,7 +169,7 @@ final class ScannerModelTests: XCTestCase {
     func testANewScanTakesOverFromOneThatIsStillReading() async throws {
         let scan = Slowly(jpeg)
         scan.read(reading("Aspirin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
+        await wait { scan.done != nil }
 
         // The first stream was given up, so the next scan gets nothing from it.
         let next = scan.model.scan { throw CameraController.CaptureError() }
@@ -325,22 +181,18 @@ final class ScannerModelTests: XCTestCase {
 
     func testNamesStayWhenTheRestCannotBeRead() async throws {
         let early = reading("Aspirin", isEarly: true)
-        let labels = Labels(result: ScanResult(medicines: [medicine("Aspirin", "Pain")]), isComplete: true)
-        let model = ScannerModel(
-            readNames: { _ in self.stream(early, error: Broken()) },
-            labelsOf: { _ in self.stream(labels) }
-        )
+        let model = ScannerModel(readNames: { _ in self.stream(early, error: Broken()) })
 
         await model.scan { self.jpeg }?.value
 
-        XCTAssertEqual(try done(model).result.medicines.map(\.purpose), ["Pain"])
+        XCTAssertEqual(try done(model).result.names, ["Aspirin"])
         XCTAssertEqual(try done(model).restText, "Couldn't read the rest of the packet")
     }
 
     func testAnEarlyNameThatTheRestTakesBackLeavesNoResult() async {
         let scan = Slowly(jpeg)
         scan.read(reading("Aspirin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
+        await wait { scan.done != nil }
         scan.read(Reading(.uncertain, message: "Could be X or Y"))
         await wait { scan.done == nil }
 
@@ -430,51 +282,24 @@ final class ScannerModelTests: XCTestCase {
         let scan = Slowly(jpeg)
         func say() throws -> [String] { scan.model.sentencesToSay(try done(scan.model)) }
         scan.read(reading("Aspirin", isEarly: true))
-        await wait { scan.lookups.count == 1 }
-        scan.answered(medicine("Aspirin", "pain reliever"))
-        await wait { scan.done?.isLookingUp == false }
+        await wait { scan.done != nil }
         XCTAssertTrue(scan.model.isNew(try done(scan.model)))
         XCTAssertEqual(
             try say(),
-            ["The medicine you scanned is Aspirin.", "It is commonly used as a pain reliever."]
+            ["The medicine you scanned is Aspirin.", "It is commonly used for aspirin things."]
         )
 
         scan.read(Reading(.found, result: ScanResult(medicines: [
             medicine("Caffeine", confidence: 90), medicine("Aspirin", confidence: 95),
         ])))
-        await wait { scan.lookups.count == 2 }
+        await wait { scan.done?.rest == .read }
         XCTAssertFalse(scan.model.isNew(try done(scan.model)))
         XCTAssertEqual(try say(), [
             "The packet also has Caffeine.",
             "Caffeine was not read clearly, so check it on the packet.",
-        ])
-
-        scan.answered(medicine("Caffeine", "alertness aid"), medicine("Aspirin", "pain reliever"))
-        await wait { scan.done?.isLookingUp == false }
-        XCTAssertEqual(try say(), ["Caffeine is commonly used as an alertness aid."])
-    }
-
-    func testEachSentenceIsReadAloudOnce() async throws {
-        var answers = [offline, offline, complete]
-        let found = self.found
-        let model = self.model(labels: { _ in answers.removeFirst() }) { _ in found }
-        func say() throws -> [String] { model.sentencesToSay(try done(model)) }
-
-        await model.scan { self.jpeg }?.value
-        XCTAssertEqual(try say(), [
-            "The medicine you scanned is Ibuprofen.",
-            "The label details for it can't be reached right now.",
+            "Caffeine is commonly used for caffeine things.",
         ])
         XCTAssertEqual(try say(), [])
-
-        await model.tryLabelsAgain()?.value
-        XCTAssertEqual(try say(), [])
-        await model.tryLabelsAgain()?.value
-        XCTAssertEqual(try say(), [
-            "It is commonly used as a pain reliever.",
-            "However, the label has this warning.",
-            "Ulcers.",
-        ])
     }
 
     // MARK: Which photo is read
@@ -548,11 +373,11 @@ final class ScannerModelTests: XCTestCase {
         var read: [Picture] = []
         var messages: [String?] = []
         var model: ScannerModel!
-        let (named, small) = (self.named, self.small)
+        let (labelled, small) = (self.labelled, self.small)
         model = self.model(shrink: { _ in small }) {
             read.append($0)
             messages.append(model.message?.text)
-            return Reading(outcomes[read.count - 1], result: named, message: "Could be X or Y")
+            return Reading(outcomes[read.count - 1], result: labelled, message: "Could be X or Y")
         }
         await model.scan({ self.jpeg }, closeUp: { _ in closeUp })?.value
         return (read, messages, model)
@@ -607,11 +432,10 @@ final class ScannerModelTests: XCTestCase {
     }
 
     func testFlawsAreJudgedBeforeShrinking() async {
-        let (found, complete, part, small) = (self.found, self.complete, self.part, self.small)
+        let (found, part, small) = (self.found, self.part, self.small)
         let isJudgedInFull = expectation(description: "The close-up itself was judged")
         let model = ScannerModel(
             readNames: { _ in self.stream(found) },
-            labelsOf: { _ in self.stream(complete) },
             flaw: { photo in
                 if photo == part { isJudgedInFull.fulfill() }
                 return nil

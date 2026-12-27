@@ -19,6 +19,7 @@ val coreFiles = listOf(
     "data/ingredients.txt",
     "data/ingredients_extra.txt",
     "data/brands_nepal.csv",
+    "data/ingredient_descriptions.db",
     "deps/android-arm64-v8a/opencv.done",
     "deps/android-x86_64/opencv.done",
 )
@@ -35,6 +36,7 @@ android {
         // ImageDecoder, used to convert HEIC photos, arrived in 28.
         minSdk = 28
         targetSdk = 36
+        // New descriptions raise the minor number, such as from 3.0 to 3.1.
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

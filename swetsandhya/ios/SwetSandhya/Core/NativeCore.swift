@@ -1,22 +1,12 @@
 import Foundation
 
-/// What came back from a label service. The core repeats a request that failed, but
-/// not one that took too long.
-enum Answer: Equatable {
-    /// Any HTTP status, also 404 and 500.
-    case response(status: Int, body: Data)
-    case timeout
-    case failed
-}
-
 /// The core failed, which says nothing about the photo.
 struct ReadingError: Error {
     var reason = "The core could not read the photo"
 }
 
-/// The C++ core, which reads photos and chooses labels. Blocking, so for background
-/// threads only. Its memory is freed when nothing refers to it any more; its steps
-/// and lookups do.
+/// The C++ core, which reads photos. Blocking, so for background threads only. Its
+/// memory is freed when nothing refers to it any more; its steps do.
 final class NativeCore: @unchecked Sendable {
     private let core: MRCore
 
@@ -45,35 +35,14 @@ final class NativeCore: @unchecked Sendable {
         }
         return NativeSteps(steps)
     }
-
-    func lookUp(_ scan: NativeScan) throws -> NativeLookup {
-        guard let lookup = core.lookup(for: scan.scan) else { throw ReadingError.noMemory }
-        return NativeLookup(lookup)
-    }
-
-    /// The labels and names looked up so far, for `restore` after the next start.
-    func saved() throws -> Data {
-        guard let saved = core.savedLabels() else { throw ReadingError.noMemory }
-        return saved
-    }
-
-    /// False if `saved` is damaged. Nothing is changed then.
-    func restore(_ saved: Data) -> Bool { core.restore(saved) }
 }
 
-private extension ReadingError {
-    static let noMemory = ReadingError(reason: "The core ran out of memory")
-}
-
-/// What the core read in one photo. It can stay with the result on screen for
-/// another lookup.
-final class NativeScan: @unchecked Sendable {
-    fileprivate let scan: MRScan
+/// What the core read in one photo.
+struct NativeScan: Sendable {
     let json: Data
 
     fileprivate init(_ scan: MRScan) throws {
-        guard let json = scan.json else { throw ReadingError.noMemory }
-        self.scan = scan
+        guard let json = scan.json else { throw ReadingError(reason: "The core ran out of memory") }
         self.json = json
     }
 }
@@ -96,39 +65,4 @@ final class NativeSteps: @unchecked Sendable {
 
     /// Ends the reading after the few lines it is at. Finding the lines cannot be stopped.
     func stop() { steps.stop() }
-}
-
-/// What the app asks for next while it looks up labels.
-struct LabelRequest: Equatable {
-    let url: String
-    let timeoutMillis: Int
-    let delayMillis: Int
-}
-
-/// The labels for one scan. The core says what to fetch, the app fetches it.
-final class NativeLookup {
-    private let lookup: MRLookup
-
-    fileprivate init(_ lookup: MRLookup) { self.lookup = lookup }
-
-    /// Nil when nothing is left to ask.
-    func next() -> LabelRequest? {
-        lookup.next().map {
-            LabelRequest(url: $0.url, timeoutMillis: $0.timeoutMillis, delayMillis: $0.delayMillis)
-        }
-    }
-
-    func answer(_ answer: Answer) {
-        switch answer {
-        case .response(let status, let body): lookup.answer(status: status, body: body)
-        case .timeout: lookup.answerTimeout()
-        case .failed: lookup.answerFailed()
-        }
-    }
-
-    /// Names and labels as v2's server sent them. A label still to come is "unreachable".
-    func json() throws -> Data {
-        guard let json = lookup.json() else { throw ReadingError.noMemory }
-        return json
-    }
 }

@@ -12,7 +12,7 @@ package np.edu.mrs.swetsandhya.data
  */
 fun ScanResult.spokenSentences(): List<String> = spokenNames() + spokenLabels()
 
-/** The first part, which is known before the labels have arrived. */
+/** The first part. */
 fun ScanResult.spokenNames(): List<String> = buildList {
     val names = medicines.map(Medicine::genericName)
     if (names.size == 1) {
@@ -29,9 +29,9 @@ fun spokenAdditions(added: List<Medicine>): List<String> =
     listOf("The packet also has ${added.joinToString(" and ", transform = Medicine::genericName)}.") +
         cautions(added) { it.joinToString(" and ") }
 
-/** What the labels say. Nothing yet for a medicine whose label is still to come. */
+/** What the labels say. */
 fun ScanResult.spokenLabels(except: List<Medicine> = emptyList()): List<String> = medicines
-    .filterNot { it.isLabelPending || it in except }
+    .filterNot { it in except }
     .flatMap { describe(it, name = if (medicines.size == 1) null else it.genericName) }
 
 /** Someone who cannot see the percentage should still hear that it is not 100. */
@@ -91,10 +91,10 @@ private fun describe(medicine: Medicine, name: String?): List<String> = buildLis
     }
     if (isEmpty()) {
         add(
-            if (medicine.isLabelUnreachable) {
-                "The label details for ${name ?: "it"} can't be reached right now."
+            if (medicine.isUnavailable) {
+                "The description of ${name ?: "it"} can't be opened."
             } else {
-                "There are no label details for ${name ?: "it"}."
+                "There is no description of ${name ?: "it"}."
             },
         )
     }

@@ -1,7 +1,6 @@
 # The core of v3
 
-One C++ library that turns a photo of a medicine packet into the medicines' names, and then into what openFDA says about
-them. The Crow server, the Android app and the iPhone app all use it. It does what v2's Python server does, step by step:
+One C++ library that turns a photo of a medicine packet into the medicines' names. The Crow server, the Android app and the iPhone app all use it. It does what v2's Python server does, step by step:
 
 | Step | v2 | Here |
 |---|---|---|
@@ -10,6 +9,10 @@ them. The Crow server, the Android app and the iPhone app all use it. It does wh
 | Asking openFDA, choosing the label | `fda_client.py`, `drug_information.py`, `synonym_resolver.py` | `src/labels.cpp` |
 | Splitting the label text | `label_text.py` | `src/label_text.cpp` |
 | Python's text rules | Python itself | `src/text.cpp` |
+
+The last two label steps are used only to [make the stored descriptions](tools/descriptions/README.md). The server and the apps
+look in that file and ask nothing over the internet. v2 stopped asking openFDA too, so its label files named here are in its
+history, at commit `ebceac3`.
 
 **It gives v2's results.** On the 143 comparison photos (2026-12-25), scored with v2's own rules:
 
@@ -89,7 +92,7 @@ Python:
 
 | Command | What it compares |
 |---|---|
-| `python tools/compare/rules.py --v2 <v2>` | Matching, words, letters and whole lookups, on saved and made-up input |
+| `python tools/compare/rules.py --v2 <v2>` | Matching, words, letters and whole lookups, on saved and made-up input. Needs v2 as it was at commit `ebceac3` |
 | `python tools/compare/fetch_labels.py <folder>`, then `rules.py --v2 <v2> --labels <folder>` | Label choice and label text, on 800 real labels |
 | `python tools/compare/steps.py --v2 <v2> [photos]` | Every reading step, number by number |
 | `python tools/compare/photos.py --v2 <v2>` | The 143 photos, scored with v2's rules |
@@ -123,7 +126,7 @@ From Kotlin (through JNI) and Swift, `include/medrec/c_api.h` has the same with 
   an iPhone, decode it first and use `scan_pixels` with upright pixels.
 - **What is remembered.** Labels and US names are kept in memory. To keep them for the next start, save the text of
   `store().to_json()` (`medrec_store_save`), or give `look_up` a `LabelStore` of your own.
-- **Files.** Three models in `models` (32 MB; `deps/build.cmake` fetches them), a fourth for the phones (4.5 MB; [A mix of models](#a-mix-of-models)) and three lists in `data`. An app can give
+- **Files.** Three models in `models` (32 MB; `deps/build.cmake` fetches them), a fourth for the phones (4.5 MB; [A mix of models](#a-mix-of-models)) and three lists in `data`. The fourth file there, `ingredient_descriptions.db`, is for the server and the apps ([how it is made](tools/descriptions/README.md)); the core does not read it. An app can give
   their contents directly with `medrec::Files` or `medrec_core_create`.
 
 ### The largest lines first

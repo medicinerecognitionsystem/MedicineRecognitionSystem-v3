@@ -5,7 +5,6 @@ Compares a running v3 server with a running v2 server, over HTTP.
     <v2>/.venv/Scripts/python compare.py --v2 <v2> report results.json ...
     <v2>/.venv/Scripts/python compare.py --v2 <v2> uploads     # bad and odd uploads
     <v2>/.venv/Scripts/python compare.py --v2 <v2> together    # several at once
-    <v2>/.venv/Scripts/python compare.py --v2 <v2> down        # when openFDA cannot be reached
 
 The servers are on ports 8002 (v2) and 8003 (v3); see README.md for starting them.
 """
@@ -23,7 +22,7 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--v2", type=Path, required=True)
-parser.add_argument("what", choices=["photos", "report", "uploads", "together", "down"])
+parser.add_argument("what", choices=["photos", "report", "uploads", "together"])
 parser.add_argument("files", nargs="*", type=Path)
 parser.add_argument("--part", default="1/1")
 parser.add_argument("--save", type=Path)
@@ -201,17 +200,6 @@ def together():
         same = sum(reply == send(who, body) for reply, body in zip(replies, bodies))
         print(f"{who}: 8 at once in {seconds:.1f} s, {same} of 8 the same as alone, "
               f"page {page} after {page_seconds:.3f} s meanwhile, statuses {sorted(r[0] for r in replies)}")
-
-
-def down():
-    for name in ("english_000.jpg", "test_01.jpg"):
-        for turn in ("first", "again"):
-            replies, seconds = {}, {}
-            for who in PORTS:
-                started = time.perf_counter()
-                replies[who] = send(who, photo(name))
-                seconds[who] = round(time.perf_counter() - started, 1)
-            show(f"{name} {turn} {seconds}", replies)
 
 
 globals()[arguments.what]()

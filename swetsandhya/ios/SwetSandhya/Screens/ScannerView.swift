@@ -145,8 +145,8 @@ struct ScannerView: View {
             ResultSheet(
                 content: $0,
                 photo: scannedPhoto,
+                date: core.descriptions.date,
                 speaker: speaker,
-                onTryAgain: { scanner.tryLabelsAgain() },
                 onScanAgain: scanner.scanAgain
             )
         }

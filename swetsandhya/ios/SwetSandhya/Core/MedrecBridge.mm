@@ -4,7 +4,6 @@
 
 #include <climits>
 #include <cstring>
-#include <string>
 
 #if !__has_feature(objc_arc)
 #error "Compile this file with ARC: it relies on ARC to free the core's handles."
@@ -24,22 +23,10 @@ static NSError *failure(NSString *reason) {
 
 @interface MRScan ()
 - (nullable instancetype)initTaking:(nullable medrec_scan *)scan NS_DESIGNATED_INITIALIZER;
-@property (nonatomic, readonly) medrec_scan *handle;
 @end
 
 @interface MRSteps ()
 - (nullable instancetype)initTaking:(nullable medrec_steps *)steps
-                               core:(MRCore *)core NS_DESIGNATED_INITIALIZER;
-@end
-
-@interface MRRequest ()
-- (instancetype)initWithURL:(NSString *)url
-              timeoutMillis:(NSInteger)timeoutMillis
-                delayMillis:(NSInteger)delayMillis NS_DESIGNATED_INITIALIZER;
-@end
-
-@interface MRLookup ()
-- (nullable instancetype)initTaking:(nullable medrec_lookup *)lookup
                                core:(MRCore *)core NS_DESIGNATED_INITIALIZER;
 @end
 
@@ -51,13 +38,9 @@ static NSError *failure(NSString *reason) {
         medrec_scan_free(scan);
         return nil;
     }
-    _handle = scan;
     _json = taken(medrec_scan_json(scan));
+    medrec_scan_free(scan);
     return self;
-}
-
-- (void)dealloc {
-    medrec_scan_free(_handle);
 }
 
 @end
@@ -99,70 +82,6 @@ static NSError *failure(NSString *reason) {
 // Runs before ARC lets go of _core.
 - (void)dealloc {
     medrec_steps_free(_steps);
-}
-
-@end
-
-@implementation MRRequest
-
-- (instancetype)initWithURL:(NSString *)url
-              timeoutMillis:(NSInteger)timeoutMillis
-                delayMillis:(NSInteger)delayMillis {
-    self = [super init];
-    if (self) {
-        _url = [url copy];
-        _timeoutMillis = timeoutMillis;
-        _delayMillis = delayMillis;
-    }
-    return self;
-}
-
-@end
-
-@implementation MRLookup {
-    medrec_lookup *_lookup;
-    // The core must outlive its lookups.
-    MRCore *_core;
-}
-
-- (nullable instancetype)initTaking:(nullable medrec_lookup *)lookup core:(MRCore *)core {
-    self = [super init];
-    if (!self || !lookup) {
-        medrec_lookup_free(lookup);
-        return nil;
-    }
-    _lookup = lookup;
-    _core = core;
-    return self;
-}
-
-- (nullable MRRequest *)next {
-    medrec_request request;
-    if (!medrec_lookup_next(_lookup, &request)) return nil;
-    // The core's own text is only there until the answer.
-    return [[MRRequest alloc] initWithURL:@(request.url)
-                            timeoutMillis:request.timeout_ms
-                              delayMillis:request.delay_ms];
-}
-
-- (void)answerWithStatus:(NSInteger)status body:(NSData *)body {
-    medrec_lookup_answer(_lookup, MEDREC_RESPONSE, static_cast<int>(status), body.bytes, body.length);
-}
-
-- (void)answerTimeout {
-    medrec_lookup_answer(_lookup, MEDREC_TIMEOUT, 0, nullptr, 0);
-}
-
-- (void)answerFailed {
-    medrec_lookup_answer(_lookup, MEDREC_FAILED, 0, nullptr, 0);
-}
-
-- (nullable NSData *)json {
-    return taken(medrec_lookup_json(_lookup));
-}
-
-- (void)dealloc {
-    medrec_lookup_free(_lookup);
 }
 
 @end
@@ -223,23 +142,6 @@ static NSError *failure(NSString *reason) {
     medrec_steps *steps = medrec_steps_pixels(_core, pixels.bytes, static_cast<int>(width), static_cast<int>(height),
                                               stride, MEDREC_RGBA, MEDREC_FIRST_LINES);
     return [[MRSteps alloc] initTaking:steps core:self];
-}
-
-- (nullable MRLookup *)lookupForScan:(MRScan *)scan {
-    // A scan is for one thread at a time, and another try can begin while the last one ends.
-    @synchronized(scan) {
-        return [[MRLookup alloc] initTaking:medrec_lookup_start(_core, scan.handle) core:self];
-    }
-}
-
-- (nullable NSData *)savedLabels {
-    return taken(medrec_store_save(_core));
-}
-
-- (BOOL)restoreLabels:(NSData *)saved {
-    // The core expects a zero byte at the end.
-    std::string text(static_cast<const char *>(saved.bytes), saved.length);
-    return medrec_store_load(_core, text.c_str()) == 1;
 }
 
 - (void)dealloc {

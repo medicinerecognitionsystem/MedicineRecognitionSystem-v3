@@ -14,6 +14,7 @@
 		5A00000000000000000000B3 /* ingredients.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A3 /* ingredients.txt */; };
 		5A00000000000000000000B4 /* ingredients_extra.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A4 /* ingredients_extra.txt */; };
 		5A00000000000000000000B5 /* brands_nepal.csv in Resources */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A5 /* brands_nepal.csv */; };
+		5A00000000000000000000B7 /* ingredient_descriptions.db in Resources */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A7 /* ingredient_descriptions.db */; };
 		5A00000000000000000000B8 /* medrec.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A8 /* medrec.xcframework */; };
 		5A00000000000000000000B9 /* onnxruntime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5A00000000000000000000A9 /* onnxruntime.xcframework */; };
 /* End PBXBuildFile section */
@@ -38,6 +39,7 @@
 		5A00000000000000000000A3 /* ingredients.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = ingredients.txt; path = ../../core/data/ingredients.txt; sourceTree = SOURCE_ROOT; };
 		5A00000000000000000000A4 /* ingredients_extra.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = ingredients_extra.txt; path = ../../core/data/ingredients_extra.txt; sourceTree = SOURCE_ROOT; };
 		5A00000000000000000000A5 /* brands_nepal.csv */ = {isa = PBXFileReference; lastKnownFileType = text; name = brands_nepal.csv; path = ../../core/data/brands_nepal.csv; sourceTree = SOURCE_ROOT; };
+		5A00000000000000000000A7 /* ingredient_descriptions.db */ = {isa = PBXFileReference; lastKnownFileType = file; name = ingredient_descriptions.db; path = ../../core/data/ingredient_descriptions.db; sourceTree = SOURCE_ROOT; };
 		5A00000000000000000000A8 /* medrec.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = medrec.xcframework; path = Frameworks/medrec.xcframework; sourceTree = SOURCE_ROOT; };
 		5A00000000000000000000A9 /* onnxruntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = onnxruntime.xcframework; path = Frameworks/onnxruntime.xcframework; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -105,6 +107,7 @@
 				5A00000000000000000000A3 /* ingredients.txt */,
 				5A00000000000000000000A4 /* ingredients_extra.txt */,
 				5A00000000000000000000A5 /* brands_nepal.csv */,
+				5A00000000000000000000A7 /* ingredient_descriptions.db */,
 			);
 			name = Core;
 			sourceTree = "<group>";
@@ -213,6 +216,7 @@
 				5A00000000000000000000B3 /* ingredients.txt in Resources */,
 				5A00000000000000000000B4 /* ingredients_extra.txt in Resources */,
 				5A00000000000000000000B5 /* brands_nepal.csv in Resources */,
+				5A00000000000000000000B7 /* ingredient_descriptions.db in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

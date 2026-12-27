@@ -11,7 +11,7 @@ import Foundation
 extension ScanResult {
     var spokenSentences: [String] { spokenNames + spokenLabels() }
 
-    /// The first part, which is known before the labels have arrived.
+    /// The first part.
     var spokenNames: [String] {
         if medicines.count == 1 {
             return ["The medicine you scanned is \(names[0])."]
@@ -29,10 +29,10 @@ extension ScanResult {
             + cautions(added) { $0.joined(separator: " and ") }
     }
 
-    /// What the labels say. Nothing yet for a medicine whose label is still to come.
+    /// What the labels say.
     func spokenLabels(except: [Medicine] = []) -> [String] {
         medicines
-            .filter { !$0.isLabelPending && !except.contains($0) }
+            .filter { !except.contains($0) }
             .flatMap { $0.described(as: medicines.count == 1 ? nil : $0.genericName) }
     }
 }
@@ -86,9 +86,9 @@ private extension Medicine {
         }
         if !sentences.isEmpty { return sentences }
         return [
-            isLabelUnreachable
-                ? "The label details for \(name ?? "it") can't be reached right now."
-                : "There are no label details for \(name ?? "it")."
+            isUnavailable
+                ? "The description of \(name ?? "it") can't be opened."
+                : "There is no description of \(name ?? "it")."
         ]
     }
 

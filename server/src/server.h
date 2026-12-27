@@ -13,9 +13,7 @@
 // What the server uses. The tests put stand-ins here.
 struct Services {
   std::function<medrec::Scan(std::string_view)> scan;
-  std::function<medrec::HttpAnswer(const medrec::HttpRequest&)> fetch;
-  medrec::LabelStore& labels;
-  std::function<void()> save_labels;  // after new ones were fetched
+  std::function<medrec::LabelResult(const std::string& name)> describe;
 };
 
 class WebServer {

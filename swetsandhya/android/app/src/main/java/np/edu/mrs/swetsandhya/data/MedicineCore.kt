@@ -1,16 +1,12 @@
 package np.edu.mrs.swetsandhya.data
 
 import android.content.Context
-import android.util.AtomicFile
-import android.util.Log
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -19,27 +15,20 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Everything v2's server did, on the phone: reads the names in a photo, then
- * asks RxNav and openFDA for their labels. One for the whole app, because the
+ * Everything v2's server did, on the phone and without internet: reads the names
+ * in a photo and says what they are for. One for the whole app, because the
  * models take a second to load and a few hundred megabytes to run.
  */
-class MedicineCore(private val context: Context, private val web: LabelWeb = LabelWeb()) {
-    /** Labels already looked up, so that the same medicine needs no internet. */
-    private val savedLabels = AtomicFile(File(context.filesDir, "labels.json"))
+class MedicineCore(private val context: Context) {
+    val descriptions = Descriptions(context)
 
-    private val shared = Shared {
-        NativeCore.open(context.assets).also { core ->
-            try {
-                val text = savedLabels.readFully().decodeToString()
-                if (!core.restore(text)) Log.w(TAG, "The saved labels are damaged")
-            } catch (_: IOException) {
-                // Nothing saved yet.
-            }
-        }
+    private val shared = Shared { NativeCore.open(context.assets) }
+
+    /** Loads the models and opens the descriptions ahead of the first scan. Blocking. */
+    fun prepare() {
+        descriptions.date
+        shared.use { }
     }
-
-    /** Loads the models ahead of the first scan. Blocking. */
-    fun prepare() = shared.use { }
 
     /** Frees the models' memory until the next scan. A running scan is finished first. */
     fun letGo() = shared.letGo()
@@ -71,60 +60,10 @@ class MedicineCore(private val context: Context, private val web: LabelWeb = Lab
     }.flowOn(Dispatchers.IO)
 
     private fun readingOf(scan: NativeScan, isEarly: Boolean) =
-        Reading.fromJson(JSONObject(scan.json), isEarly, scan)
+        Reading.fromJson(JSONObject(scan.json), isEarly, descriptions::of)
 
     private suspend fun failed(): Nothing {
         currentCoroutineContext().ensureActive()
         throw IOException("The core could not read the photo")
-    }
-
-    /** The labels of what was read, after every request and when all are there. */
-    fun labels(reading: Reading): Flow<Labels> = flow {
-        val scan = requireNotNull(reading.scan)
-        shared.use { core ->
-            core.lookUp(scan).use { lookup ->
-                var problem: LabelProblem? = null
-                var hasAsked = false
-                fun soFar(isComplete: Boolean) = Labels(
-                    ScanResult.fromJson(JSONObject(lookup.json()), isComplete),
-                    isComplete,
-                    problem,
-                )
-                try {
-                    while (true) {
-                        val request = lookup.next() ?: break
-                        hasAsked = true
-                        delay(request.delayMillis.toLong())
-                        val answer = web.get(request.url, request.timeoutMillis)
-                        problem = answer.problem() ?: problem
-                        lookup.answer(answer)
-                        emit(soFar(isComplete = false))
-                    }
-                    emit(soFar(isComplete = true))
-                } finally {
-                    if (hasAsked) save(core.saved())
-                }
-            }
-        }
-    }.flowOn(Dispatchers.IO)
-
-    private fun save(labels: String) = synchronized(savedLabels) {
-        try {
-            val file = savedLabels.startWrite()
-            try {
-                file.write(labels.toByteArray())
-                savedLabels.finishWrite(file)
-            } catch (error: IOException) {
-                savedLabels.failWrite(file)
-                throw error
-            }
-        } catch (error: IOException) {
-            // They are looked up again next time.
-            Log.w(TAG, "Could not save the labels", error)
-        }
-    }
-
-    private companion object {
-        const val TAG = "SwetSandhya"
     }
 }

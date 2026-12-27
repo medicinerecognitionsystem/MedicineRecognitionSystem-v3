@@ -1,5 +1,5 @@
 // From v2's tests/test_api.py and test_upload_endpoint.py: real HTTP against the
-// real server. Most tests have stand-ins for the OCR and openFDA, as there.
+// real server. Most tests have stand-ins for the OCR and the descriptions, as there.
 #include <curl/curl.h>
 
 #include <atomic>
@@ -20,7 +20,7 @@ namespace fs = std::filesystem;
 namespace {
 
 const std::string kPng = "\x89PNG\r\n\x1a\n" + std::string(64, '\0');
-const std::string kLabel = R"({"results":[{"purpose":["Pain reliever"],"do_not_use":["If allergic to NSAIDs"]}]})";
+const LabelResult kLabel = {LabelStatus::found, LabelInfo{"ibuprofen", "pain reliever", "if allergic to nsaids"}};
 
 const Core& core() {
   static const auto one = Core::from_folder(CORE_FOLDER);
@@ -50,9 +50,8 @@ size_t append(char* data, size_t, size_t size, void* text) {
 struct Site {
   std::vector<const char*> packet = {"Ibuprofen 400 mg"};    // what the photo says
   std::function<Scan(std::string_view)> scan;                // or how to read it
-  std::function<HttpAnswer(const HttpRequest&)> fetch;
-  MemoryStore labels;
-  std::atomic<int> scans{0}, fetches{0}, saves{0};
+  std::function<LabelResult(const std::string&)> describe = [](const std::string&) { return kLabel; };
+  std::atomic<int> scans{0}, described{0};
   std::unique_ptr<WebServer> server;
   std::thread thread;
   uint16_t port = 0;
@@ -64,13 +63,9 @@ struct Site {
       for (const char* text : packet) lines.push_back({text, 1.0, {}});
       return core().match_lines(std::move(lines));
     };
-    fetch = [](const HttpRequest& request) {
-      bool is_label = request.url.find("api.fda.gov") != std::string::npos;
-      return HttpAnswer::response(is_label ? 200 : 404, is_label ? kLabel : "");
-    };
     server = std::make_unique<WebServer>(
         Services{[this](std::string_view photo) { ++scans; return scan(photo); },
-                 [this](const HttpRequest& request) { ++fetches; return fetch(request); }, labels, [this] { ++saves; }},
+                 [this](const std::string& name) { ++described; return describe(name); }},
         PAGE_FOLDER);
     thread = std::thread([this] { server->run("127.0.0.1", 0); });
     port = server->wait_until_ready();
@@ -142,39 +137,22 @@ TEST(upload_returns_the_medicine) {
 TEST(upload_returns_several_medicines_in_order) {
   Site site;
   site.packet = {"Ibuprofen", "Aspirin"};
-  site.fetch = [](const HttpRequest& request) {
-    if (request.url.find("api.fda.gov") == std::string::npos) return HttpAnswer::response(404, "");
-    bool is_aspirin = request.url.find("aspirin") != std::string::npos;
-    return HttpAnswer::response(200, is_aspirin ? R"({"results":[{"purpose":["Fever"],"do_not_use":["Ulcers"]}]})" : kLabel);
+  site.describe = [](const std::string& name) {
+    return name == "aspirin" ? LabelResult{LabelStatus::found, LabelInfo{name, "fever", "ulcers"}} : kLabel;
   };
   std::string body = site.upload("pill.png", kPng).body;
   CHECK(body.find(R"("genericName":"Ibuprofen, Aspirin","purpose":["Pain reliever","Fever"],)"
                   R"("do_not_use":["If allergic to nsaids","Ulcers"])") != std::string::npos);
 }
 
-TEST(upload_without_a_label_still_names_the_medicine) {
-  struct Case { HttpAnswer answer; const char* status; int asked; };
-  for (const Case& c : {Case{HttpAnswer::response(404, ""), "no_label", 1}, Case{HttpAnswer::response(429, ""), "unreachable", 1},
-                        Case{HttpAnswer::timeout(), "unreachable", 1}, Case{HttpAnswer::failed(), "unreachable", 2}}) {
-    Site site;
-    site.packet = {"Paracetamol"};  // its US name is known, so only openFDA is asked
-    site.fetch = [&](const HttpRequest&) { return c.answer; };
-    Reply reply = site.upload("pill.png", kPng);
-    CHECK_EQ(reply.status, 200);
-    CHECK(reply.body.find(R"("genericName":"Paracetamol","purpose":[""],"do_not_use":[""])") != std::string::npos);
-    CHECK(reply.body.find("\"labelStatus\":\"" + std::string(c.status) + "\"") != std::string::npos);
-    CHECK_EQ(site.fetches.load(), c.asked);
-  }
-}
-
-TEST(upload_tries_openfda_again_once_it_works) {
+TEST(upload_without_a_description_still_names_the_medicine) {
   Site site;
   site.packet = {"Paracetamol"};
-  site.fetch = [](const HttpRequest&) { return HttpAnswer::failed(); };
-  CHECK(site.upload("pill.png", kPng).body.find("unreachable") != std::string::npos);
-  site.fetch = [](const HttpRequest&) { return HttpAnswer::response(200, kLabel); };
-  CHECK(site.upload("pill.png", kPng).body.find("Pain reliever") != std::string::npos);
-  CHECK_EQ(site.scans.load(), 1);
+  site.describe = [](const std::string&) { return LabelResult{LabelStatus::no_label, std::nullopt}; };
+  Reply reply = site.upload("pill.png", kPng);
+  CHECK_EQ(reply.status, 200);
+  CHECK(reply.body.find(R"("genericName":"Paracetamol","purpose":[""],"do_not_use":[""])") != std::string::npos);
+  CHECK(reply.body.find(R"("labelStatus":"no_label")") != std::string::npos);
 }
 
 // --- What is remembered -------------------------------------------------------
@@ -184,12 +162,8 @@ TEST(upload_of_the_same_photo_is_read_once) {
   Reply first = site.upload("a.png", kPng), again = site.upload("b.png", kPng);
   CHECK_EQ(again.body, first.body);
   CHECK_EQ(site.scans.load(), 1);
-  int fetches = site.fetches;
-  CHECK_EQ(site.saves.load(), 1);
   site.upload("c.png", kPng + "x");  // another photo of the same medicine
   CHECK_EQ(site.scans.load(), 2);
-  CHECK_EQ(site.fetches.load(), fetches);
-  CHECK_EQ(site.saves.load(), 1);
 }
 
 TEST(upload_of_a_photo_long_ago_is_read_again) {
@@ -202,19 +176,6 @@ TEST(upload_of_a_photo_long_ago_is_read_again) {
   CHECK_EQ(site.scans.load(), 202);
 }
 
-TEST(labels_that_cannot_be_saved_do_not_stop_the_answer) {
-  MemoryStore labels;
-  WebServer server({[](std::string_view) { return core().match_lines({{"Ibuprofen 400 mg", 1.0, {}}}); },
-                    [](const HttpRequest&) { return HttpAnswer::response(200, kLabel); }, labels,
-                    [] { throw std::runtime_error("the disk is full"); }}, PAGE_FOLDER);
-  std::thread thread([&] { server.run("127.0.0.1", 0); });
-  Site client;
-  client.port = server.wait_until_ready();
-  CHECK_EQ(client.upload("pill.png", kPng).status, 200);
-  server.stop();
-  thread.join();
-}
-
 // --- No medicine --------------------------------------------------------------
 
 TEST(upload_with_a_doubtful_name) {
@@ -224,7 +185,7 @@ TEST(upload_with_a_doubtful_name) {
   CHECK_EQ(reply.status, 409);
   CHECK(reply.body.rfind("{\"error\":\"Could be Predniso", 0) == 0);
   CHECK(reply.body.find(". Check the packet\"}") != std::string::npos);
-  CHECK_EQ(site.fetches.load(), 0);
+  CHECK_EQ(site.described.load(), 0);
 }
 
 TEST(upload_with_nothing_in_it) {
@@ -263,7 +224,7 @@ TEST(upload_that_goes_wrong_inside) {
   site.upload("pill.png", kPng);
   CHECK_EQ(site.scans.load(), 2);  // a failure is not remembered
   site.scan = [](std::string_view) { return core().match_lines({{"Ibuprofen", 1.0, {}}}); };
-  site.fetch = [](const HttpRequest&) -> HttpAnswer { throw std::runtime_error("so is the network"); };
+  site.describe = [](const std::string&) -> LabelResult { throw std::runtime_error("so is the disk"); };
   check_reply(site.upload("pill.png", kPng), 500, error("Unexpected server error"));
 }
 
@@ -389,7 +350,7 @@ TEST(a_file_that_did_not_change_is_not_sent_again) {
 TEST(serves_nothing_else) {
   Site site;
   for (const char* path : {"/nowhere", "/static/", "/static/none.js", "/static/..%2fCMakeLists.txt",
-                           "/static/..%5cCMakeLists.txt", "/static/../CMakeLists.txt", "/data/labels.json"}) {
+                           "/static/..%5cCMakeLists.txt", "/static/../CMakeLists.txt", "/data/ingredient_descriptions.db"}) {
     check_reply(site.ask(path, [](CURL* handle) { curl_easy_setopt(handle, CURLOPT_PATH_AS_IS, 1L); }), 404,
                 error("Not Found"));
   }
@@ -407,7 +368,7 @@ TEST(says_that_it_is_healthy) {
 
 TEST(a_port_that_is_taken_is_an_error) {
   Site site;
-  WebServer second({site.scan, site.fetch, site.labels, [] {}}, PAGE_FOLDER);
+  WebServer second({site.scan, site.describe}, PAGE_FOLDER);
   bool threw = false;
   try {
     second.run("127.0.0.1", site.port);
@@ -418,10 +379,9 @@ TEST(a_port_that_is_taken_is_an_error) {
 }
 
 TEST(a_missing_page_is_an_error) {
-  MemoryStore labels;
   bool threw = false;
   try {
-    WebServer({{}, {}, labels, {}}, fs::path(PAGE_FOLDER) / "..");
+    WebServer({{}, {}}, fs::path(PAGE_FOLDER) / "..");
   } catch (const std::exception&) {
     threw = true;
   }

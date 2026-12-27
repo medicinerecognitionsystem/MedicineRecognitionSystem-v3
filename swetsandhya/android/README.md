@@ -1,7 +1,7 @@
 # SwetSandhya for Android, v3
 
-Point the camera at a medicine packet, and the phone reads the name itself. It then asks openFDA what the medicine is for and
-who should avoid it. The app does not need our server, and without internet it still shows the name.
+Point the camera at a medicine packet. The phone reads the name and shows what the medicine is for and who should avoid it. The
+app needs no server and no internet.
 
 It looks like v2's app. The reading is done by [the C++ core](../../core/README.md), with the same RapidOCR models and name
 matching as v2's server, and one smaller model for the small print.
@@ -11,20 +11,19 @@ Kotlin, Jetpack Compose and CameraX. Android 9 (API 28) or later, on `arm64-v8a`
 Pictures of every screen, taken in the emulator: [docs/screenshots](docs/screenshots). For `uncertain`, `no-text`, `too-dark` and
 `too-blurry` a picture was made or altered on purpose.
 
-## What leaves the phone
+## Nothing leaves the phone
 
-**Photos never do.** The app contacts two services, only over https:
+The app has no permission to use the internet. Photos are read on the phone and not kept, and there are no analytics.
 
-| Host | What it is asked | When |
-|---|---|---|
-| `rxnav.nlm.nih.gov` (US National Library of Medicine) | The US name of a medicine | A name is new to this phone |
-| `api.fda.gov` (openFDA) | The label of that medicine | A label is new to this phone |
+## The descriptions
 
-They see the medicine's name and, like any website, the phone's internet address. `LabelWeb` refuses every other host, also
-when one of these two redirects to it. The app has no analytics.
+`core/data/ingredient_descriptions.db` is an SQLite file of 1 MB made from openFDA's labels
+([how](../../core/tools/descriptions/README.md)). It describes 1,107 of the 1,943 names the app can recognise. For the others the app
+shows the name and "No description". The date of the data stands below every result.
 
-Labels already looked up are kept on the phone in the app's own folder (`labels.json`), so the same medicine needs no internet
-the next time. The file shows which medicines were scanned. It is not backed up, and clearing the app's storage deletes it.
+**New descriptions need a new version of the app.** Raise the minor number, such as from 3.0 to 3.1, and `versionCode`.
+
+SQLite cannot read inside the APK, so the app copies the file out once after each installation.
 
 ## Building
 
@@ -55,7 +54,7 @@ These need no phone. The next ones need a phone or an emulator:
 ./gradlew connectedDebugAndroidTest
 ```
 
-runs the real core through JNI: reading a name, nothing found, a label, saved labels, what is asked again, and which model reads the smaller lines.
+runs the real core through JNI and opens the real descriptions. It also checks that the app cannot use the internet.
 
 ```bash
 ./gradlew assembleDebug assembleDebugAndroidTest
@@ -80,13 +79,13 @@ Every name and match is v2's, and all text is the same as the core's on Windows.
 | File | What it does |
 |---|---|
 | `cpp/jni.cpp`, `data/NativeCore.kt` | The core's C interface for Kotlin |
-| `data/MedicineCore.kt`, `data/Shared.kt` | One core for the whole app: loading, scanning, looking up, saving labels, freeing memory |
-| `data/LabelWeb.kt` | The two hosts, time limits, redirects |
+| `data/MedicineCore.kt`, `data/Shared.kt` | One core for the whole app: loading, scanning, freeing memory |
+| `data/Descriptions.kt` | The SQLite file with the descriptions |
 | `data/Photo.kt`, `data/Shrink.kt` | Cropping, shrinking, dark and blurred |
 | `ui/ScannerViewModel.kt` | The steps of a scan and what the screen shows |
 
 **The largest lines come first.** The core finds all the lines, reads the 12 tallest and gives an early result. If it has a
-name, the app shows it at once and asks openFDA while the smaller lines are being read. Any other early result, such as "Could
+name, the app shows it at once with its description, while the smaller lines are being read. Any other early result, such as "Could
 be X or Y", is not shown. A line above the button says "Still reading the packet", then "Whole packet read" or "Also in the
 packet: Clavulanic Acid". An added medicine appears below the others. If the rest cannot be read, the name stays with
 "Couldn't read the rest of the packet".
@@ -96,10 +95,6 @@ they give a name, the tiny model reads the others, which is much faster. If not,
 would miss some names. On 211 photos the names were the same as with the small model alone
 ([the core's README](../../core/README.md#a-mix-of-models)). This still needs a test on new photos, because tiny could misread a
 second medicine in small print.
-
-**Labels follow the names.** "Fetching information from openFDA" stands where the purpose and warnings will be. If they cannot be fetched, the
-name stays with the reason and "Try again", which does not read the photo again. When a medicine is added, its lookup waits for the first
-one, so no label is fetched twice.
 
 **Strengths and match percentages are not shown.** The strength was sometimes misread, so read it from the packet. When a result
 is read aloud, it says if a name was not read clearly. A name can be wrong even without that warning.
@@ -129,13 +124,10 @@ known only after reading, so that message has no "Scan anyway".
 **A scan can be stopped** with the shutter or Back. Closing an early result stops the rest too. The core stops after the
 lines it is at, or once all lines are found: 0.6 and 1.4 seconds on the phone. The next scan can wait that long.
 
-**Time limits.** The core sets them for whole requests, and the app keeps them, so a connection that trickles ends too. A failed
-request is tried once more, one that took too long is not.
-
 **Memory.** The models are loaded when the app opens and freed when Android asks for memory while the app is in the background.
 Photos over 25 megapixels are made smaller first, because the core opens a photo in full.
 
-**Reading aloud** starts with the name, goes on with the label when it is there, and says "The packet also has ..." for a medicine that is added. Stopping it also stops what would follow.
+**Reading aloud** says the name and its label, and then "The packet also has ..." for a medicine that is added.
 
 The app always uses its light colours, also when the phone is set to dark.
 
@@ -148,6 +140,12 @@ camera left on and the faster animation it was 12.9 (11.0 to 14.2). Recording th
 
 **One real packet,** a worn strip with ibuprofen and paracetamol, scanned four times: median 5.6 seconds to the name (5.5 to 6.3),
 and 5.6 to 7.3 for the whole packet. Each scan showed both medicines.
+
+**Six real packets,** ten scans in airplane mode on 27 December 2026: median 5.9 seconds to the name. Eight took 4.9 to 6.6 seconds
+and two about 11. Every name was right.
+
+**A description** comes from the file in about 1 millisecond, or up to 5 at the first use after a start. The version that asked openFDA
+took a median of 1.1 seconds for one ingredient (0.5 to 4.4), over Wi-Fi. Both were timed with the same eight ingredients.
 
 **Reading alone,** without the camera, on ten saved photos of 1600 pixels shrunk to 1000. Medians of the eight whose largest lines
 give a name:
@@ -171,8 +169,9 @@ a cool phone should be faster, but we have not measured that.
 
 ## Known gaps
 
-- On the real phone we tried the 143 photos, the light, the camera button, "Too dark", two packets with their labels, and a scan in
-  airplane mode. "Try again", the gallery and rotation were tried only in the emulator.
+- The version with its own descriptions was tried only in the emulator, in airplane mode. Earlier ones were tried on a real phone with the
+  143 photos, the light, the camera button and two packets.
+- A label describes one US product. The packet in your hand can differ.
 - One real packet was timed. That says nothing about accuracy.
 - A photo without a medicine takes longest, because it is read twice.
 - The licences of the parts made by others are in the app as `assets/licences.txt`, but no screen shows them.

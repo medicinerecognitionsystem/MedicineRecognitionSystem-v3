@@ -4,7 +4,6 @@ import np.edu.mrs.swetsandhya.data.Reading.Outcome
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,10 +14,11 @@ class ReadingTest {
                 """{"status": "$status", "message": "$message", "medicines": $medicines,
                     "uncertain": [], "lines": $lines}""",
             ),
+            known = { if (it == "Caffeine") Known.Nothing else Known.Described(Description("Pain", "Ulcers")) },
         )
 
     @Test
-    fun `names are there at once, with their labels still to come`() {
+    fun `names come with what is known about them`() {
         val found = reading(
             "found",
             """[{"name": "Paracetamol", "confidence": 94, "matchedBy": "ingredient",
@@ -31,8 +31,9 @@ class ReadingTest {
         assertEquals("Paracetamol", first.genericName)
         assertTrue(first.isUnclear)
         assertFalse(second.isUnclear)
-        assertTrue(first.isLabelPending && second.isLabelPending)
-        assertFalse(first.isLabelUnreachable)
+        assertEquals("Pain" to "Ulcers", first.purpose to first.warning)
+        assertEquals("" to "", second.purpose to second.warning)
+        assertFalse(first.isUnavailable || second.isUnavailable)
     }
 
     @Test
@@ -49,14 +50,5 @@ class ReadingTest {
         assertFalse(reading("nothing").hasText)
         assertFalse(reading("nothing", lines = """[{"text": "12-3"}]""").hasText)
         assertTrue(reading("nothing", lines = """[{"text": "12-3"}, {"text": "Batch"}]""").hasText)
-    }
-
-    @Test
-    fun `a timeout, a failed connection and a failing service are told apart`() {
-        assertEquals(LabelProblem.TIMEOUT, Answer.Timeout.problem())
-        assertEquals(LabelProblem.NO_CONNECTION, Answer.Failed.problem())
-        assertEquals(LabelProblem.SERVICE, Answer.Response(503, ByteArray(0)).problem())
-        assertNull(Answer.Response(200, ByteArray(0)).problem())
-        assertNull(Answer.Response(404, ByteArray(0)).problem())
     }
 }

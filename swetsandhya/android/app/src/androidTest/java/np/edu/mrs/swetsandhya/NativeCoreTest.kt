@@ -8,14 +8,13 @@ import android.graphics.Paint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
-import np.edu.mrs.swetsandhya.data.Answer
+import np.edu.mrs.swetsandhya.data.Known
 import np.edu.mrs.swetsandhya.data.NativeCore
 import np.edu.mrs.swetsandhya.data.NativeSteps
 import np.edu.mrs.swetsandhya.data.Photo
 import np.edu.mrs.swetsandhya.data.Pixels
 import np.edu.mrs.swetsandhya.data.Reading
 import np.edu.mrs.swetsandhya.data.Reading.Outcome
-import np.edu.mrs.swetsandhya.data.ScanResult
 import org.json.JSONObject
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -51,20 +50,11 @@ class NativeCoreTest {
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
     }
 
-    private fun reading(photo: ByteArray) = core.scan(photo).let { Reading.fromJson(JSONObject(it.json), scan = it) }
-
-    private fun label(name: String) = Answer.Response(
-        200,
-        """{"results": [{"openfda": {"generic_name": ["$name"]}, "purpose": ["Purpose Pain reliever"],
-            "do_not_use": ["Do not use for “ulcers” – β"]}]}""".toByteArray(),
-    )
+    private fun reading(photo: ByteArray) = core.scan(photo).let { Reading.fromJson(JSONObject(it.json)) { Known.Nothing } }
 
     @Test
     fun readsAName() {
-        val medicine = reading(photoOf("Ibuprofen 400 mg", "Tablets")).result.medicines.single()
-
-        assertEquals("Ibuprofen", medicine.genericName)
-        assertTrue(medicine.isLabelPending)
+        assertEquals("Ibuprofen", reading(photoOf("Ibuprofen 400 mg", "Tablets")).result.names.single())
     }
 
     /** Characters that the small recognition model knows and the tiny one does not. */
@@ -140,50 +130,5 @@ class NativeCoreTest {
         assertFalse(blank.hasText)
         assertEquals(Outcome.BAD_IMAGE, reading("not a photo".toByteArray()).outcome)
         assertEquals(Outcome.BAD_IMAGE, reading(ByteArray(0)).outcome)
-    }
-
-    @Test
-    fun looksUpALabelAndRemembersIt() {
-        val scan = reading(photoOf("Naproxen")).scan!!
-        core.lookUp(scan).use { lookup ->
-            val hosts = mutableListOf<String>()
-            while (true) {
-                val request = lookup.next() ?: break
-                assertTrue(request.timeoutMillis > 0)
-                hosts += request.url.substringAfter("https://").substringBefore('/')
-                lookup.answer(if (hosts.last() == "api.fda.gov") label("NAPROXEN") else Answer.Failed)
-            }
-            assertEquals("api.fda.gov", hosts.last())
-            assertTrue(hosts.dropLast(1).all { it == "rxnav.nlm.nih.gov" })
-            val medicine = ScanResult.fromJson(JSONObject(lookup.json())).medicines.single()
-            assertEquals("Pain reliever", medicine.purposeText)
-            // Not plain ASCII, so it shows whether text survives the crossing.
-            assertTrue(medicine.warning, "“ulcers” – β" in medicine.warning)
-        }
-        core.lookUp(scan).use { assertNull(it.next()) }
-
-        val saved = core.saved()
-        assertTrue("“ulcers” – β" in saved)
-        assertTrue(core.restore(saved))
-        assertFalse(core.restore(saved.dropLast(5)))
-    }
-
-    @Test
-    fun repeatsAFailedRequestButNotATimeout() {
-        val scan = reading(photoOf("Aspirin")).scan!!
-        fun labelRequests(answer: Answer): Int = core.lookUp(scan).use { lookup ->
-            var asked = 0
-            while (true) {
-                val request = lookup.next() ?: break
-                if ("api.fda.gov" in request.url) asked++
-                if (asked == 2) assertTrue(request.delayMillis > 0)
-                lookup.answer(answer)
-            }
-            val end = ScanResult.fromJson(JSONObject(lookup.json())).medicines.single()
-            assertTrue(end.isLabelUnreachable)
-            asked
-        }
-        assertEquals(2, labelRequests(Answer.Failed))
-        assertEquals(1, labelRequests(Answer.Timeout))
     }
 }

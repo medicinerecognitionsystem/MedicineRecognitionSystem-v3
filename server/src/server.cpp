@@ -30,7 +30,7 @@ class Connection<OwnerOnly, OwnerOnly> {
 
 namespace {
 
-// As many uploads can wait for openFDA at once. Photos are read one at a time.
+// Photos are read one at a time, and the other uploads wait on these threads.
 constexpr size_t kUploadThreads = 16;
 constexpr size_t kPhotosRemembered = 200;
 
@@ -220,22 +220,9 @@ struct WebServer::Impl {
       case medrec::ScanStatus::bad_image: return error(415, scan.message);
     }
 
-    std::vector<std::string> names;
-    for (const medrec::Medicine& medicine : scan.medicines) names.push_back(medicine.name);
-    medrec::LabelLookup lookup(std::move(names), services.labels);
-    bool asked = false;
-    while (const medrec::HttpRequest* wanted = lookup.next()) {
-      lookup.answer(services.fetch(*wanted));
-      asked = true;
-    }
-    if (asked) {
-      try {
-        services.save_labels();
-      } catch (const std::exception& e) {
-        std::cerr << "Labels not saved: " + std::string(e.what()) + "\n";  // still in memory
-      }
-    }
-    return {200, medrec::response_json(scan, lookup.results())};
+    std::vector<medrec::LabelResult> labels;
+    for (const medrec::Medicine& medicine : scan.medicines) labels.push_back(services.describe(medicine.name));
+    return {200, medrec::response_json(scan, labels)};
   }
 };
 

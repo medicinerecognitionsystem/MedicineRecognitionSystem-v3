@@ -102,7 +102,7 @@ private sealed interface CameraStatus {
 fun ScannerScreen() {
     val context = LocalContext.current
     val core = (context.applicationContext as SwetSandhyaApp).core
-    val viewModel = viewModel { ScannerViewModel(core::read, core::labels, Photo::flaw, Photo::shrunk) }
+    val viewModel = viewModel { ScannerViewModel(core::read, Photo::flaw, Photo::shrunk) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val snackbar = remember { SnackbarHostState() }
@@ -302,8 +302,8 @@ fun ScannerScreen() {
             done = done,
             unresolved = unresolved,
             photo = photo,
+            date = core.descriptions.date,
             speaker = speaker,
-            onTryAgain = viewModel::tryLabelsAgain,
             onDismiss = {
                 speaker.stop()
                 viewModel.scanAgain()

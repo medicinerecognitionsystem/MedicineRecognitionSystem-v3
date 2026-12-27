@@ -1,0 +1,128 @@
+# Ingredients whose label at openFDA does not fit them, so they get no description.
+# Found by reading all texts in December 2026. After new descriptions are made, read them again.
+
+# The label is of a combination, and the text is about another ingredient or the whole product
+allium cepa
+aloe vera
+alpha lipoic acid
+aluminium oxide
+benzoic acid
+black pepper
+boric acid
+bromelain
+calcium citrate
+calcium lactate
+calcium pantothenate
+centella asiatica
+clioquinol
+cod liver oil
+coenzyme q10
+colecalciferol
+colistimethate
+colistin
+curcuma longa
+cyanocobalamin
+dextrose
+diosmin
+disodium hydrogen
+docosahexanoic acid
+echinacea
+ferrous bisglycinate
+ferrous gluconate
+garlic oil
+glutathione
+hesperidin
+homatropine
+inositol nicotinate
+kojic acid
+l-lysine
+l-methyl folate
+lactic acid
+lactobacillus
+lenograstim
+levomefolate
+levomenthol
+licorice
+liquorice
+lutein
+lysine
+marine collagen
+melatonin
+methylcobalamin
+myo-inositol
+nux-vomica
+pheniramine
+potassium bitartrate
+procaine
+pyridoxal-5-phosphate
+red clover
+rutoside
+saw palmetto
+sodium lactate
+sodium succinate
+trypsin
+trypsin chymotrypsin
+valerian root
+vitamin b12
+vitamin b6
+vitamin d3
+vitamin k
+vitamin k2
+vitamins and minerals
+zinc gluconate
+
+# A cosmetic, a supplement or a claim that says nothing about the medicine
+adenosine
+aloe
+biotin
+calendula officinalis
+estriol
+granulocyte colony stimulating factor
+hyaluronic acid
+methyl sulfonyl methane
+niacinamide
+nicotinamide
+panax ginseng
+peppermint oil
+recombinant human epidermal growth factor
+rosehip
+selenium
+sodium hyaluronate
+taurine
+tocopherol
+vitamin a
+vitamin b3
+vitamin e
+zingiber
+
+# Another compound of the same name, or another medicine
+benzyl nicotinate
+calcium
+choline
+choline salicylate
+dimethyl
+ferric
+trastuzumab emtansine
+
+# A special use that would mislead someone who holds the usual packet
+aluminium hydroxide
+amisulpride
+choriogonadotropin alpha
+eflornithine
+elemental iron
+glycine
+human chorionic gonadotrophin
+human chorionic gonadotropin
+hydroxocobalamin
+iron
+ivermectin
+l-arginine
+magnesium sulfate
+magnesium sulphate
+riboflavin
+somatropin
+sterile water
+tretinoin
+vitamin b2
+zinc
+zinc sulfate

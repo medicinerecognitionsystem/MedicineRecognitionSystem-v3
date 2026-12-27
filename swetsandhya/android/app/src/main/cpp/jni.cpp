@@ -10,19 +10,13 @@ namespace {
 medrec_core* core_of(jlong handle) { return reinterpret_cast<medrec_core*>(handle); }
 medrec_scan* scan_of(jlong handle) { return reinterpret_cast<medrec_scan*>(handle); }
 medrec_steps* steps_of(jlong handle) { return reinterpret_cast<medrec_steps*>(handle); }
-medrec_lookup* lookup_of(jlong handle) { return reinterpret_cast<medrec_lookup*>(handle); }
 
-// Null for null, and with an OutOfMemoryError waiting if there is no room.
-jbyteArray bytes_of(JNIEnv* env, const char* text) {
+// Frees the text. Null for null, and with an OutOfMemoryError waiting if there is no room.
+jbyteArray taken(JNIEnv* env, char* text) {
   if (!text) return nullptr;
   auto size = static_cast<jsize>(std::strlen(text));
   jbyteArray bytes = env->NewByteArray(size);
   if (bytes) env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte*>(text));
-  return bytes;
-}
-
-jbyteArray taken(JNIEnv* env, char* text) {
-  jbyteArray bytes = bytes_of(env, text);
   medrec_free(text);
   return bytes;
 }
@@ -72,16 +66,6 @@ NATIVE(jlong, open)(JNIEnv* env, jobject, jobjectArray files) {
 
 NATIVE(void, close)(JNIEnv*, jobject, jlong core) { medrec_core_close(core_of(core)); }
 
-NATIVE(jbyteArray, saveStore)(JNIEnv* env, jobject, jlong core) {
-  return taken(env, medrec_store_save(core_of(core)));
-}
-
-// text: must end with a zero byte.
-NATIVE(jboolean, loadStore)(JNIEnv* env, jobject, jlong core, jbyteArray text) {
-  Bytes bytes(env, text);
-  return medrec_store_load(core_of(core), static_cast<const char*>(bytes.data())) == 1;
-}
-
 NATIVE(jlong, scan)(JNIEnv* env, jobject, jlong core, jbyteArray photo) {
   Bytes bytes(env, photo);
   return reinterpret_cast<jlong>(medrec_scan_encoded(core_of(core), bytes.data(), bytes.size()));
@@ -123,27 +107,3 @@ NATIVE(jbyteArray, scanJson)(JNIEnv* env, jobject, jlong scan) {
 }
 
 NATIVE(void, freeScan)(JNIEnv*, jobject, jlong scan) { medrec_scan_free(scan_of(scan)); }
-
-NATIVE(jlong, startLookup)(JNIEnv*, jobject, jlong core, jlong scan) {
-  return reinterpret_cast<jlong>(medrec_lookup_start(core_of(core), scan_of(scan)));
-}
-
-// The next address, or null. limits gets the milliseconds: for the whole request, and to wait first.
-NATIVE(jbyteArray, nextRequest)(JNIEnv* env, jobject, jlong lookup, jintArray limits) {
-  medrec_request request;
-  if (!medrec_lookup_next(lookup_of(lookup), &request)) return nullptr;
-  const jint values[2] = {request.timeout_ms, request.delay_ms};
-  env->SetIntArrayRegion(limits, 0, 2, values);
-  return bytes_of(env, request.url);
-}
-
-NATIVE(void, answer)(JNIEnv* env, jobject, jlong lookup, jint outcome, jint status, jbyteArray body) {
-  Bytes bytes(env, body);
-  medrec_lookup_answer(lookup_of(lookup), static_cast<medrec_outcome>(outcome), status, bytes.data(), bytes.size());
-}
-
-NATIVE(jbyteArray, lookupJson)(JNIEnv* env, jobject, jlong lookup) {
-  return taken(env, medrec_lookup_json(lookup_of(lookup)));
-}
-
-NATIVE(void, freeLookup)(JNIEnv*, jobject, jlong lookup) { medrec_lookup_free(lookup_of(lookup)); }

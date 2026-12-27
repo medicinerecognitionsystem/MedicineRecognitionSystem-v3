@@ -27,30 +27,14 @@ final class ScannerModel: ObservableObject {
     }
 
     /// The first names come from the largest lines and stay; others can still be added
-    /// while the `rest` is read. What the medicines are for and their warnings follow
-    /// when openFDA has answered.
+    /// while the `rest` is read.
     struct Done: Equatable {
-        var reading: Reading
-        let photo: Photo
         var result: ScanResult
-        var isLookingUp = true
-        /// Why a label is missing.
-        var problem: LabelProblem?
+        let photo: Photo
         /// Nil if all lines were read at once.
         var rest: Rest?
         /// Names that came with the rest.
         var added: [String] = []
-
-        init(_ reading: Reading, photo: Photo, rest: Rest? = nil) {
-            self.reading = reading
-            self.photo = photo
-            self.rest = rest
-            result = reading.result
-        }
-
-        var canTryAgain: Bool {
-            !isLookingUp && rest != .reading && result.medicines.contains(where: \.isLabelUnreachable)
-        }
 
         var restText: String? {
             switch rest {
@@ -90,24 +74,19 @@ final class ScannerModel: ObservableObject {
 
     /// Reads the names in a photo, on the phone. Early ones can come before the last.
     private let readNames: (Picture) -> AsyncThrowingStream<Reading, Error>
-    /// Looks up what was read, on the internet.
-    private let labelsOf: (Reading) -> AsyncThrowingStream<Labels, Error>
     private let flaw: @Sendable (Photo) -> PhotoFlaw?
     /// A smaller copy that is faster to read, or nil if the photo is small already.
     private let shrink: @Sendable (Photo) -> Pixels?
 
     private var heldBack: (photo: Photo, closeUp: @Sendable (Photo) -> Photo?)?
     private var job: Task<Void, Never>?
-    private var lookup: Task<Void, Never>?
 
     init(
         readNames: @escaping (Picture) -> AsyncThrowingStream<Reading, Error>,
-        labelsOf: @escaping (Reading) -> AsyncThrowingStream<Labels, Error>,
         flaw: @escaping @Sendable (Photo) -> PhotoFlaw? = { _ in nil },
         shrink: @escaping @Sendable (Photo) -> Pixels? = { _ in nil }
     ) {
         self.readNames = readNames
-        self.labelsOf = labelsOf
         self.flaw = flaw
         self.shrink = shrink
     }
@@ -115,7 +94,6 @@ final class ScannerModel: ObservableObject {
     convenience init(core: MedicineCore) {
         self.init(
             readNames: { core.read($0) },
-            labelsOf: { core.labels($0) },
             flaw: { $0.flaw },
             shrink: { $0.shrunk() }
         )
@@ -154,8 +132,8 @@ final class ScannerModel: ObservableObject {
         open: @escaping () async throws -> Photo
     ) -> Task<Void, Never>? {
         guard state != .scanning else { return nil }
-        // It may still be looking up the last result.
-        cancelJobs()
+        // It may still be reading the rest of the last packet.
+        job?.cancel()
         state = .scanning
         message = nil
         taken = nil
@@ -205,11 +183,11 @@ final class ScannerModel: ObservableObject {
         _ = try await show(.photo(photo), as: photo, isLast: true)
     }
 
-    /// Reads `picture` and shows what it says beside `shown`. The first names are looked
-    /// up while the rest is still being read. False, with nothing shown, if no medicine
-    /// is found and this is not the last try.
+    /// Reads `picture` and shows what it says beside `shown`, the first names while the
+    /// rest is still being read. False, with nothing shown, if no medicine is found and
+    /// this is not the last try.
     private func show(_ picture: Picture, as shown: Photo, isLast: Bool) async throws -> Bool {
-        var early: Reading?
+        var hasEarly = false
         var full: Reading?
         do {
             for try await reading in readNames(picture) {
@@ -217,9 +195,8 @@ final class ScannerModel: ObservableObject {
                 if !reading.isEarly {
                     full = reading
                 } else if reading.outcome == .found {
-                    early = reading
-                    showResult(Done(reading, photo: shown, rest: .reading))
-                    lookup = Task { await lookUp(reading) }
+                    hasEarly = true
+                    showResult(Done(result: reading.result, photo: shown, rest: .reading))
                 }
             }
             // A cancelled stream just ends.
@@ -227,39 +204,27 @@ final class ScannerModel: ObservableObject {
             if full == nil { throw ReadingError(reason: "The reading ended too soon") }
         } catch {
             if Task.isCancelled { throw CancellationError() }
-            guard early != nil else { throw error as? ReadingError ?? ReadingError(reason: "\(error)") }
+            guard hasEarly else { throw error as? ReadingError ?? ReadingError(reason: "\(error)") }
             // The names that were read are right. Say that there may be more.
             Self.log.warning("The rest was not read: \(String(describing: error))")
             update { $0.rest = .failed }
-            await lookup?.value
             return true
         }
         guard let reading = full else { return false }
 
         if reading.outcome != .found {
-            lookup?.cancel()
             if reading.outcome == .nothing && !isLast { return false }
             state = try unresolved(reading, shown)
             message = nil
-        } else if let early {
-            let hasSameNames = reading.names == early.names
+        } else if hasEarly {
             update { done in
-                let onScreen = done.result
-                let labels = onScreen.medicines.filter { hasSameNames || $0.isLabelAnswered }
-                done.reading = reading
-                done.result = reading.result.inOrder(of: onScreen.names).withLabels(labels)
-                done.isLookingUp = done.isLookingUp || !hasSameNames
-                if !hasSameNames { done.problem = nil }
+                let onScreen = done.result.names
+                done.result = reading.result.inOrder(of: onScreen)
                 done.rest = .read
-                done.added = reading.result.names.filter { !onScreen.names.contains($0) }
+                done.added = reading.result.names.filter { !onScreen.contains($0) }
             }
-            // The core keeps its answers, so nothing is fetched twice.
-            await lookup?.value
-            try Task.checkCancellation()
-            if !hasSameNames { await lookUp(reading) }
         } else {
-            showResult(Done(reading, photo: shown))
-            await lookUp(reading)
+            showResult(Done(result: reading.result, photo: shown))
         }
         return true
     }
@@ -288,57 +253,14 @@ final class ScannerModel: ObservableObject {
         state = .done(done)
     }
 
-    /// Fills in the labels of `reading` as they arrive. The names stay whatever happens.
-    /// If more names were read since, the rest is left to their own lookup.
-    private func lookUp(_ reading: Reading) async {
-        do {
-            for try await labels in labelsOf(reading) {
-                if Task.isCancelled { return }
-                update { done in
-                    let isForAll = done.reading.names == reading.names
-                    let arrived = labels.result.medicines.filter {
-                        $0.isLabelAnswered || (isForAll && !$0.isLabelPending)
-                    }
-                    done.result = done.result.withLabels(arrived)
-                    done.isLookingUp = !(labels.isComplete && isForAll)
-                    done.problem = isForAll ? labels.problem : nil
-                }
-            }
-        } catch {
-            if Task.isCancelled { return }
-            Self.log.warning("No labels: \(String(describing: error))")
-            update { done in
-                guard done.reading.names == reading.names else { return }
-                done.result = done.result.withoutPendingLabels()
-                done.isLookingUp = false
-                done.problem = .service
-            }
-        }
-    }
-
-    /// Looks up the labels that could not be reached once more. The photo is not read
-    /// again.
-    @discardableResult
-    func tryLabelsAgain() -> Task<Void, Never>? {
-        guard case .done(var done) = state, done.canTryAgain else { return nil }
-        done.result = done.result.withLabelsPendingAgain()
-        done.isLookingUp = true
-        done.problem = nil
-        state = .done(done)
-        let reading = done.reading
-        let job = Task { await lookUp(reading) }
-        self.job = job
-        return job
-    }
-
     private var lastSaid: Photo?
     private var said: [Medicine] = []
 
     /// Whether this scan is being shown for the first time.
     func isNew(_ shown: Done) -> Bool { shown.photo != lastSaid }
 
-    /// What to read aloud now: the first names, any that are added, and each label when
-    /// it is there. Every sentence is given once, also after another try.
+    /// What to read aloud now: the first names and their labels, and then any that are
+    /// added. Every sentence is given once.
     func sentencesToSay(_ shown: Done) -> [String] {
         if isNew(shown) { said = [] }
         lastSaid = shown.photo
@@ -366,19 +288,13 @@ final class ScannerModel: ObservableObject {
 
     /// Closes the result, or gives up on the scan that is running.
     func scanAgain() {
-        cancelJobs()
+        job?.cancel()
         state = .idle
     }
 
     /// For when the live picture is back. Not while a photo is being read.
     func forgetTaken() {
         taken = nil
-    }
-
-    private func cancelJobs() {
-        job?.cancel()
-        lookup?.cancel()
-        lookup = nil
     }
 
     /// Runs `work` off the main thread. Throws if the scan was given up meanwhile.
