@@ -4,7 +4,7 @@
 #
 #   bash build-core.sh 2>&1 | tee build-core.log
 #
-# NEVER RUN SO FAR: it was written without a Mac. See README.md.
+# GitHub's Mac runs it for every change (.github/workflows/iphone.yml).
 set -euo pipefail
 cd "$(dirname "$0")"
 

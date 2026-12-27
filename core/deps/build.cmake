@@ -3,7 +3,7 @@
 #   cmake -DPLATFORM=windows-x64 -P deps/build.cmake
 #   cmake -DPLATFORM=android-arm64-v8a -DANDROID_NDK=<ndk> -P deps/build.cmake
 #   cmake -DPLATFORM=android-x86_64    -DANDROID_NDK=<ndk> -P deps/build.cmake
-#   cmake -DPLATFORM=ios-arm64 -P deps/build.cmake             on a Mac; never tried
+#   cmake -DPLATFORM=ios-arm64 -P deps/build.cmake             on a Mac
 #   cmake -DPLATFORM=ios-simulator-arm64 -P deps/build.cmake   the same, or -x86_64
 #
 # Everything stays in deps/downloads, deps/src and deps/<platform>, and models/.

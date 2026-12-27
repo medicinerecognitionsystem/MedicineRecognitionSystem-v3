@@ -74,7 +74,7 @@ Android's Gradle plugin removes the debug information itself; before that `libme
 Another CMake project can `add_subdirectory` this folder and link `medrec_core` (the static library) or `medrec` (a shared
 library with only the C interface).
 
-**Apple:** none of this has been compiled for iOS yet, because we have no Mac. `deps/build.cmake` has a part for it
+**Apple:** GitHub's Mac builds the core for iOS and runs the app's tests with it. `deps/build.cmake` has a part for it
 (`ios-arm64`, `ios-simulator-arm64`, `ios-simulator-x86_64`), used by `build-core.sh` in the iPhone app's folder. See
 [its README](../swetsandhya/ios/README.md).
 

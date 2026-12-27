@@ -67,7 +67,7 @@ Nothing here uses the internet. The descriptions were made beforehand from openF
 | `core/` | The C++ library, its tests, and the comparisons with v2. [README](core/README.md) |
 | `server/` | The Crow server and the web page. [README](server/README.md) |
 | `swetsandhya/android/` | The Android app, in Kotlin. [README](swetsandhya/android/README.md) |
-| `swetsandhya/ios/` | The iPhone app. Not compiled or run yet. [README](swetsandhya/ios/README.md) |
+| `swetsandhya/ios/` | The iPhone app. Not tried on an iPhone yet. [README](swetsandhya/ios/README.md) |
 
 ## Building and running
 
@@ -177,7 +177,7 @@ Pictures of the page and the app are in
 ## Limits
 
 - **The Android app has been tried on six real packets, on one phone.**
-- **The iPhone app has not been compiled or run yet.**
+- **The iPhone app has not been tried on an iPhone yet.** It passes its tests in a simulator, which has no camera.
 - **A photo without a medicine takes longest,** because it is read twice.
 - **The photos are mostly Indian packets,** and only 32 of the 143 are larger than 1000 pixels. Large camera
   photos may give different results.

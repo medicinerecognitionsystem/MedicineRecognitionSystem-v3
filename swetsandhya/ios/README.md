@@ -1,7 +1,7 @@
 # SwetSandhya for iPhone, v3
 
-**This app has not been compiled or run yet.** We wrote it on a Windows computer without a Mac, so expect to fix things before it
-builds. None of the project's results come from an iPhone.
+**This app has not been tried on an iPhone yet.** We have no Mac. GitHub's Mac [builds it](../../.github/workflows/iphone.yml) after every
+change and runs its 78 tests in a simulator, which has no camera. None of the project's results come from an iPhone.
 
 Point the camera at a medicine packet, and the phone reads the name itself. The app then shows what the medicine is for and who
 should avoid it, from the descriptions it carries. It needs no server and no internet. It looks like v2's iPhone app
@@ -16,7 +16,7 @@ Photos are read on the phone, and the app asks nothing over the internet. The de
 
 ## Building it on a Mac
 
-Do the steps in order. **Nobody has tried them yet.** If one fails, go to [If a step fails](#if-a-step-fails). Commands are typed in
+Do the steps in order. GitHub's Mac does steps 4 and 5; nobody has tried step 6, on an iPhone. If one fails, go to [If a step fails](#if-a-step-fails). Commands are typed in
 the app Terminal. Steps 1 to 5 need no iPhone and no Apple account. On a borrowed Mac, its owner has to type the Mac's password in
 step 1, and in step 6 if macOS asks.
 
@@ -102,8 +102,6 @@ The logs contain the Mac's user name in folder paths. Leave `core/deps` as it is
 
 ### Where the libraries come from
 
-Looked up on 2026-12-26, but not downloaded or tried:
-
 | Library | For iOS |
 |---|---|
 | ONNX Runtime 1.32.0 | Microsoft's own iOS build, inside its [NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0). CocoaPods, where Microsoft's guide points, stops at 1.30.0 |
@@ -118,15 +116,11 @@ and put the resulting `onnxruntime.xcframework` in place of the other.
 
 ## Most likely to need fixing
 
-1. **`build-core.sh` and the iOS part of `core/deps/build.cmake`.** OpenCV is built with CMake's own iOS support, not with OpenCV's own script.
-   The folder names inside Microsoft's package are partly assumed; the script stops with a message if they differ.
-2. **Linking.** The list of Apple frameworks under "Other Linker Flags" comes from ONNX Runtime 1.30.0 and OpenCV's build files. "Undefined
-   symbol" means that one is missing.
-3. **Swift errors.** The code was only checked for its grammar, not for types or for the rules about threads. In step 5 they show as "error:" with a file and a line.
-4. **The camera coming back.** The photo makes room when Apple's preview layer says that it shows a picture (`isPreviewing`), or after two seconds. How exact that is, only a phone shows.
-5. **The result sheet.** It must stay open and update in place while the rest is read.
-6. **The descriptions.** `Core/Descriptions.swift` uses the SQLite that is part of iOS, through `import SQLite3`. It was not compiled either.
-7. **Shrinking.** The averaging is a copy of Android's, but Apple opens JPEG files itself, so pixels can differ a little. Repeat
+Things that the simulator does not show:
+
+1. **The camera coming back.** The photo makes room when Apple's preview layer says that it shows a picture (`isPreviewing`), or after two seconds. How exact that is, only a phone shows.
+2. **The result sheet.** It must stay open and update in place while the rest is read.
+3. **Shrinking.** The averaging is a copy of Android's, but Apple opens JPEG files itself, so pixels can differ a little. Repeat
    the 143 comparison photos before giving any accuracy for the iPhone.
 
 ## How it works
